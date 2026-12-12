@@ -1,0 +1,29 @@
+# Environment & secrets
+.env
+*.env.local
+backend/.env
+backend/*.db
+backend/*.sqlite3
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Android / Gradle
+android/local.properties
+android/.gradle/
+android/build/
+android/app/build/
+android/.idea/
+android/*.iml
+android/app/release/
+*.keystore
+!android/app/debug.keystore
+*.jks
+
+# OS
+.DS_Store
+Thumbs.db

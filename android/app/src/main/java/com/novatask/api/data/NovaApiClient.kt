@@ -1,0 +1,350 @@
+package com.novatask.api.data
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.io.OutputStreamWriter
+import java.net.HttpURLConnection
+import java.net.URL
+
+class NovaApiClient {
+
+    private fun request(
+        urlStr: String,
+        method: String = "GET",
+        body: JSONObject? = null,
+        token: String = ""
+    ): Pair<Int, String> {
+        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+            requestMethod = method
+            connectTimeout = 15000
+            readTimeout = 30000
+            setRequestProperty("Accept", "application/json")
+            if (token.isNotBlank()) {
+                setRequestProperty("X-API-Token", token)
+            }
+            if (body != null) {
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+            }
+        }
+        return try {
+            if (body != null) {
+                OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { writer ->
+                    writer.write(body.toString())
+                    writer.flush()
+                }
+            }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.let {
+                BufferedReader(InputStreamReader(it, Charsets.UTF_8)).use { r -> r.readText() }
+            } ?: ""
+            code to text
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    suspend fun healthCheck(settings: AppSettings): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val (code, text) = request("${settings.backendUrl}/api/health", token = settings.apiToken)
+            if (code !in 200..299) error("HTTP $code: $text")
+            val json = JSONObject(text)
+            "Connected • v${json.optString("version")} • provider=${json.optString("provider")}"
+        }
+    }
+
+    suspend fun listTasks(settings: AppSettings): Result<List<TaskDto>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val (code, text) = request("${settings.backendUrl}/api/tasks", token = settings.apiToken)
+            if (code !in 200..299) error("HTTP $code: $text")
+            val arr = JSONArray(text)
+            (0 until arr.length()).map { parseTask(arr.getJSONObject(it)) }
+        }
+    }
+
+    suspend fun planTask(
+        settings: AppSettings,
+        prompt: String,
+        repeatRule: String = "none",
+        createImmediately: Boolean = false
+    ): Result<PlanPreview> = withContext(Dispatchers.IO) {
+        runCatching {
+            val body = JSONObject().apply {
+                put("prompt", prompt)
+                put("repeat_rule", repeatRule)
+                put("create_immediately", createImmediately)
+                put("provider", settings.aiProvider)
+                if (settings.aiProvider == "gemini" && settings.geminiApiKey.isNotBlank()) {
+                    put("api_key", settings.geminiApiKey)
+                    put("model", settings.geminiModel)
+                } else if (settings.openAiApiKey.isNotBlank()) {
+                    put("api_key", settings.openAiApiKey)
+                    put("base_url", settings.openAiBaseUrl)
+                    put("model", settings.openAiModel)
+                }
+            }
+            val backendResult = runCatching {
+                val (code, text) = request("${settings.backendUrl}/api/tasks/plan", "POST", body, settings.apiToken)
+                if (code !in 200..299) error("HTTP $code: $text")
+                parsePlan(JSONObject(text))
+            }
+            if (backendResult.isSuccess) return@runCatching backendResult.getOrThrow()
+
+            if (settings.directGeminiFallback && settings.geminiApiKey.isNotBlank()) {
+                return@runCatching planDirectlyWithGemini(settings, prompt, repeatRule)
+            }
+            throw backendResult.exceptionOrNull() ?: IllegalStateException("Planning failed")
+        }
+    }
+
+    suspend fun runTask(settings: AppSettings, taskId: String): Result<TaskDto> = withContext(Dispatchers.IO) {
+        runCatching {
+            val (code, text) = request("${settings.backendUrl}/api/tasks/$taskId/run", "POST", null, settings.apiToken)
+            if (code !in 200..299) error("HTTP $code: $text")
+            parseTask(JSONObject(text))
+        }
+    }
+
+    suspend fun deleteTask(settings: AppSettings, taskId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val (code, text) = request("${settings.backendUrl}/api/tasks/$taskId", "DELETE", null, settings.apiToken)
+            if (code !in 200..299) error("HTTP $code: $text")
+        }
+    }
+
+    suspend fun nextReActStep(
+        settings: AppSettings,
+        goal: String,
+        stepNumber: Int,
+        maxSteps: Int,
+        currentPackage: String,
+        nodes: List<ScreenNode>,
+        history: List<ReActTurn>,
+        screenshotBase64: String? = null
+    ): Result<ReActTurn> = withContext(Dispatchers.IO) {
+        runCatching {
+            val nodesArr = JSONArray()
+            nodes.take(60).forEach { n ->
+                nodesArr.put(
+                    JSONObject().apply {
+                        put("text", n.text)
+                        put("desc", n.desc)
+                        put("id", n.id)
+                        put("clickable", n.clickable)
+                        put("editable", n.editable)
+                        put("cx", n.cx)
+                        put("cy", n.cy)
+                    }
+                )
+            }
+            val histArr = JSONArray()
+            history.takeLast(8).forEach { h ->
+                histArr.put(
+                    JSONObject().apply {
+                        put("step", h.step)
+                        put("thought", h.thought)
+                        put("action", h.action)
+                        put("target", h.target)
+                        put("observation", h.observation)
+                    }
+                )
+            }
+
+            val body = JSONObject().apply {
+                put("goal", goal)
+                put("step_number", stepNumber)
+                put("max_steps", maxSteps)
+                put("current_package", currentPackage)
+                put("screen_nodes", nodesArr)
+                put("history", histArr)
+                if (!screenshotBase64.isNullOrBlank()) {
+                    put("screenshot_base64", screenshotBase64)
+                }
+                put("provider", settings.aiProvider)
+                if (settings.aiProvider == "gemini" && settings.geminiApiKey.isNotBlank()) {
+                    put("api_key", settings.geminiApiKey)
+                    put("model", settings.geminiModel)
+                } else if (settings.openAiApiKey.isNotBlank()) {
+                    put("api_key", settings.openAiApiKey)
+                    put("base_url", settings.openAiBaseUrl)
+                    put("model", settings.openAiModel)
+                }
+            }
+
+            val backendRes = runCatching {
+                val (code, text) = request("${settings.backendUrl}/api/agent/step", "POST", body, settings.apiToken)
+                if (code !in 200..299) error("HTTP $code: $text")
+                parseReActTurn(stepNumber, JSONObject(text))
+            }
+            if (backendRes.isSuccess) return@runCatching backendRes.getOrThrow()
+
+            if (settings.directGeminiFallback && settings.geminiApiKey.isNotBlank()) {
+                return@runCatching reActDirectlyWithGemini(
+                    settings, goal, stepNumber, currentPackage, nodesArr, histArr, screenshotBase64
+                )
+            }
+            throw backendRes.exceptionOrNull() ?: IllegalStateException("ReAct API call failed")
+        }
+    }
+
+    private fun planDirectlyWithGemini(
+        settings: AppSettings,
+        prompt: String,
+        repeatRule: String
+    ): PlanPreview {
+        val sys = """Return ONLY valid JSON:
+{"title":"short title","description":"summary","repeat_rule":"none|hourly|daily|weekly","steps":[{"order_index":0,"title":"step","action_type":"open_app|tap_hint|input_text|wait|notify|http_request|note","target":"target"}]}
+Request: $prompt"""
+        val raw = callGeminiJson(settings.geminiApiKey, settings.geminiModel, sys, null)
+        val obj = extractJsonObject(raw)
+        val stepsArr = obj.optJSONArray("steps") ?: JSONArray()
+        val steps = (0 until stepsArr.length()).map { i ->
+            val s = stepsArr.getJSONObject(i)
+            TaskStepDto(
+                orderIndex = s.optInt("order_index", i),
+                title = s.optString("title", "Step ${i + 1}"),
+                actionType = s.optString("action_type", "note"),
+                target = s.optString("target", "")
+            )
+        }
+        return PlanPreview(
+            title = obj.optString("title", prompt.take(48)),
+            description = obj.optString("description", ""),
+            repeatRule = obj.optString("repeat_rule", repeatRule),
+            providerUsed = "direct-gemini:${settings.geminiModel}",
+            steps = steps
+        )
+    }
+
+    private fun reActDirectlyWithGemini(
+        settings: AppSettings,
+        goal: String,
+        stepNumber: Int,
+        currentPackage: String,
+        nodesArr: JSONArray,
+        histArr: JSONArray,
+        screenshotBase64: String?
+    ): ReActTurn {
+        val prompt = """You are NovaTask ReAct Agent. Decide the SINGLE next Android action.
+Return ONLY JSON:
+{"thought":"...","action":"tap|input_text|swipe|open_app|back|home|wait|notify|done","target":"...","x":0,"y":0,"text":"...","direction":"up|down|left|right","done":false,"summary":"..."}
+Goal: $goal
+Package: $currentPackage
+History: $histArr
+ScreenNodes: $nodesArr"""
+        val raw = callGeminiJson(settings.geminiApiKey, settings.geminiModel, prompt, screenshotBase64)
+        val obj = extractJsonObject(raw)
+        return parseReActTurn(stepNumber, obj, "direct-gemini:${settings.geminiModel}")
+    }
+
+    private fun callGeminiJson(
+        apiKey: String,
+        model: String,
+        prompt: String,
+        screenshotBase64: String?
+    ): String {
+        val parts = JSONArray().put(JSONObject().put("text", prompt))
+        if (!screenshotBase64.isNullOrBlank()) {
+            parts.put(
+                JSONObject().put(
+                    "inline_data",
+                    JSONObject().put("mime_type", "image/jpeg").put("data", screenshotBase64)
+                )
+            )
+        }
+        val payload = JSONObject().apply {
+            put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", parts)))
+            put("generationConfig", JSONObject().put("temperature", 0.1).put("responseMimeType", "application/json"))
+        }
+        val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey"
+        val (code, text) = request(url, "POST", payload)
+        if (code !in 200..299) error("Gemini HTTP $code: $text")
+        return JSONObject(text)
+            .getJSONArray("candidates")
+            .getJSONObject(0)
+            .getJSONObject("content")
+            .getJSONArray("parts")
+            .getJSONObject(0)
+            .getString("text")
+    }
+
+    private fun extractJsonObject(text: String): JSONObject {
+        val trimmed = text.trim()
+        val start = trimmed.indexOf('{')
+        val end = trimmed.lastIndexOf('}')
+        val json = if (start >= 0 && end > start) trimmed.substring(start, end + 1) else trimmed
+        return JSONObject(json)
+    }
+
+    private fun parsePlan(obj: JSONObject): PlanPreview {
+        val stepsArr = obj.optJSONArray("steps") ?: JSONArray()
+        val steps = (0 until stepsArr.length()).map { i ->
+            val s = stepsArr.getJSONObject(i)
+            TaskStepDto(
+                orderIndex = s.optInt("order_index", i),
+                title = s.optString("title", "Step ${i + 1}"),
+                actionType = s.optString("action_type", "note"),
+                target = s.optString("target", "")
+            )
+        }
+        val created = obj.optJSONObject("created_task")?.let { parseTask(it) }
+        return PlanPreview(
+            title = obj.optString("title", "Untitled task"),
+            description = obj.optString("description", ""),
+            repeatRule = obj.optString("repeat_rule", "none"),
+            providerUsed = obj.optString("provider_used", "api"),
+            steps = steps,
+            createdTask = created
+        )
+    }
+
+    private fun parseTask(obj: JSONObject): TaskDto {
+        val stepsArr = obj.optJSONArray("steps") ?: JSONArray()
+        val steps = (0 until stepsArr.length()).map { i ->
+            val s = stepsArr.getJSONObject(i)
+            TaskStepDto(
+                id = s.optString("id"),
+                orderIndex = s.optInt("order_index", i),
+                title = s.optString("title"),
+                actionType = s.optString("action_type", "note"),
+                target = s.optString("target", ""),
+                status = s.optString("status", "pending"),
+                output = s.optString("output", "")
+            )
+        }
+        return TaskDto(
+            id = obj.optString("id"),
+            title = obj.optString("title"),
+            description = obj.optString("description", ""),
+            status = obj.optString("status", "ready"),
+            scheduleAt = if (obj.isNull("schedule_at")) null else obj.optString("schedule_at"),
+            repeatRule = obj.optString("repeat_rule", "none"),
+            sourcePrompt = obj.optString("source_prompt", ""),
+            lastRunAt = if (obj.isNull("last_run_at")) null else obj.optString("last_run_at"),
+            steps = steps
+        )
+    }
+
+    private fun parseReActTurn(
+        stepNumber: Int,
+        obj: JSONObject,
+        defaultProvider: String = "api"
+    ): ReActTurn = ReActTurn(
+        step = stepNumber,
+        thought = obj.optString("thought", ""),
+        action = obj.optString("action", "wait"),
+        target = obj.optString("target", ""),
+        x = obj.optInt("x", 0),
+        y = obj.optInt("y", 0),
+        text = obj.optString("text", ""),
+        direction = obj.optString("direction", "up"),
+        done = obj.optBoolean("done", false),
+        summary = obj.optString("summary", ""),
+        providerUsed = obj.optString("provider_used", defaultProvider)
+    )
+}

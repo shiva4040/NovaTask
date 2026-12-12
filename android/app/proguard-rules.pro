@@ -1,0 +1,1 @@
+# NovaTask-API Proguard rules
