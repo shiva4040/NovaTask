@@ -32,19 +32,32 @@ data class PlanPreview(
 )
 
 data class ScreenNode(
+    val index: Int = 0,
+    val role: String = "",
     val text: String = "",
     val desc: String = "",
     val id: String = "",
     val clickable: Boolean = false,
+    val longClickable: Boolean = false,
+    val scrollable: Boolean = false,
     val editable: Boolean = false,
+    val checked: Boolean = false,
+    val depth: Int = 0,
     val cx: Int = 0,
     val cy: Int = 0
+)
+
+data class UiSnapshot(
+    val packageName: String = "",
+    val nodes: List<ScreenNode> = emptyList(),
+    val treeText: String = ""
 )
 
 data class ReActTurn(
     val step: Int,
     val thought: String,
     val action: String,
+    val nodeIndex: Int = -1,
     val target: String = "",
     val x: Int = 0,
     val y: Int = 0,
@@ -61,7 +74,7 @@ data class AppSettings(
     val apiToken: String = "",
     val aiProvider: String = "gemini",
     val geminiApiKey: String = "",
-    val geminiModel: String = "gemini-2.0-flash",
+    val geminiModel: String = "gemini-3.8-flash",
     val openAiApiKey: String = "",
     val openAiBaseUrl: String = "https://api.openai.com/v1",
     val openAiModel: String = "gpt-4o-mini",

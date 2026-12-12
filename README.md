@@ -20,7 +20,7 @@ NovaTask-API/
   - Step-wise execution engine with live status & logs (`POST /api/tasks/{id}/run`)
   - Manual per-step status control (`POST /api/tasks/{id}/steps/{step_id}/status`)
 - **Pluggable AI Providers**
-  - **Gemini API** (default, `gemini-2.0-flash`)
+  - **Gemini API** (default, `gemini-3.8-flash`)
   - **OpenAI API** or any **OpenAI-compatible custom base URL**
   - Graceful deterministic fallback parser when no API key is configured
 - **Background Scheduler**

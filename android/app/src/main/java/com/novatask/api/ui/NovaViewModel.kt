@@ -158,8 +158,10 @@ class NovaViewModel(app: Application) : AndroidViewModel(app) {
             val history = mutableListOf<ReActTurn>()
             for (step in 1..maxSteps) {
                 val svc = NovaAccessibilityService.instance
-                val nodes = svc?.captureScreenNodes() ?: emptyList()
-                val pkg = svc?.currentPackageName().orEmpty()
+                val snapshot = svc?.captureUiSnapshot()
+                val nodes = snapshot?.nodes ?: emptyList()
+                val uiTree = snapshot?.treeText.orEmpty()
+                val pkg = snapshot?.packageName.orEmpty()
                 val shot = if (_state.value.settings.sendScreenshots && svc != null) {
                     svc.captureScreenshotBase64()
                 } else {
@@ -171,6 +173,7 @@ class NovaViewModel(app: Application) : AndroidViewModel(app) {
                     stepNumber = step,
                     maxSteps = maxSteps,
                     currentPackage = pkg,
+                    uiTree = uiTree,
                     nodes = nodes,
                     history = history,
                     screenshotBase64 = shot

@@ -13,30 +13,40 @@ router = APIRouter(prefix="/api/agent", tags=["react-agent"])
 
 ReActAction = Literal[
     "tap",
+    "long_press",
     "input_text",
     "swipe",
     "open_app",
+    "open_url",
+    "open_settings",
     "back",
     "home",
+    "recents",
+    "notifications",
+    "quick_settings",
     "wait",
     "notify",
     "http_request",
     "done",
 ]
 
-REACT_SYSTEM_PROMPT = """You are NovaTask ReAct Agent controlling an Android device step-by-step.
+REACT_SYSTEM_PROMPT = """You are NovaTask ReAct Agent controlling an Android device step-by-step via Accessibility UI Tree + Vision.
 Given:
 - goal: the user's requested task (English, Hindi, or Hinglish)
-- screen_nodes: current visible UI elements with text, desc, id, clickable, editable, and center (x, y)
-- screenshot (optional): current device screen image
-- history: previous Thought -> Action -> Observation steps
+- current_package: foreground Android package name
+- ui_tree: compact indented accessibility hierarchy of ALL interactive windows (index, role, text, desc, id, center x/y, flags like clickable/editable/scrollable/checked)
+- screen_nodes: structured array of visible elements with node index and center (cx, cy)
+- screenshot (optional): current screen image
+- history: previous Thought -> Action -> Observation turns
 
 Decide the SINGLE next precise action to move closer to completing the goal.
+Prefer referencing `node_index` when clicking or typing into a visible element from ui_tree/screen_nodes, and also include `target`, `x`, and `y` as fallback.
 Return ONLY valid JSON with this exact schema:
 {
-  "thought": "brief reasoning about what you see on screen and what to do next",
-  "action": "tap" | "input_text" | "swipe" | "open_app" | "back" | "home" | "wait" | "notify" | "http_request" | "done",
-  "target": "visible text / app name / package / URL",
+  "thought": "brief reasoning about what you see in the UI tree and what to do next",
+  "action": "tap" | "long_press" | "input_text" | "swipe" | "open_app" | "open_url" | "open_settings" | "back" | "home" | "recents" | "notifications" | "quick_settings" | "wait" | "notify" | "http_request" | "done",
+  "node_index": -1,
+  "target": "visible text / app name / package / URL / settings section (wifi|bluetooth|display|sound|apps|accessibility|main)",
   "x": 0,
   "y": 0,
   "text": "text to type or notification message",
@@ -59,6 +69,7 @@ class ReActStepRequest(BaseModel):
     step_number: int = 1
     max_steps: int = 15
     current_package: str = ""
+    ui_tree: str = ""
     screen_nodes: list[dict[str, Any]] = Field(default_factory=list)
     screenshot_base64: Optional[str] = None
     history: list[ReActHistoryItem] = Field(default_factory=list)
@@ -71,6 +82,7 @@ class ReActStepRequest(BaseModel):
 class ReActStepResponse(BaseModel):
     thought: str
     action: ReActAction
+    node_index: int = -1
     target: str = ""
     x: int = 0
     y: int = 0
@@ -79,6 +91,13 @@ class ReActStepResponse(BaseModel):
     done: bool = False
     summary: str = ""
     provider_used: str = "fallback-react"
+
+
+VALID_ACTIONS = {
+    "tap", "long_press", "input_text", "swipe", "open_app", "open_url",
+    "open_settings", "back", "home", "recents", "notifications",
+    "quick_settings", "wait", "notify", "http_request", "done",
+}
 
 
 def _extract_json(text: str) -> dict[str, Any]:
@@ -94,17 +113,19 @@ def _extract_json(text: str) -> dict[str, Any]:
 
 
 def _normalize_response(data: dict[str, Any], provider_used: str) -> ReActStepResponse:
-    valid_actions = {
-        "tap", "input_text", "swipe", "open_app", "back",
-        "home", "wait", "notify", "http_request", "done",
-    }
     action = str(data.get("action", "wait")).lower()
-    if action not in valid_actions:
+    if action not in VALID_ACTIONS:
         action = "wait"
     done = bool(data.get("done", False)) or action == "done"
+    node_idx = data.get("node_index")
+    try:
+        node_index = int(node_idx) if node_idx is not None else -1
+    except (ValueError, TypeError):
+        node_index = -1
     return ReActStepResponse(
         thought=str(data.get("thought", "")),
         action=action,  # type: ignore[arg-type]
+        node_index=node_index,
         target=str(data.get("target", "")),
         x=int(data.get("x") or 0),
         y=int(data.get("y") or 0),
@@ -122,16 +143,17 @@ def _fallback_react_step(req: ReActStepRequest) -> ReActStepResponse:
             thought="Reached max ReAct steps without an active AI API key.",
             action="done",
             done=True,
-            summary="Stopped at max_steps (configure GEMINI_API_KEY or OPENAI_API_KEY for live vision reasoning).",
+            summary="Stopped at max_steps (configure GEMINI_API_KEY or OPENAI_API_KEY for live reasoning).",
             provider_used="fallback-react",
         )
     goal_words = [w.lower() for w in re.findall(r"[a-zA-Z0-9]+", req.goal) if len(w) > 2]
-    for node in req.screen_nodes:
+    for idx, node in enumerate(req.screen_nodes):
         label = f"{node.get('text', '')} {node.get('desc', '')}".strip().lower()
         if label and any(w in label for w in goal_words) and node.get("clickable"):
             return ReActStepResponse(
-                thought=f"Fallback match found clickable UI node '{label}' matching goal keywords.",
+                thought=f"Fallback match found clickable UI node #{idx} '{label}'.",
                 action="tap",
+                node_index=idx,
                 target=str(node.get("text") or node.get("desc") or ""),
                 x=int(node.get("cx", 0)),
                 y=int(node.get("cy", 0)),
@@ -139,10 +161,10 @@ def _fallback_react_step(req: ReActStepRequest) -> ReActStepResponse:
                 provider_used="fallback-react",
             )
     return ReActStepResponse(
-        thought="No matching clickable node found in fallback mode; waiting or asking user to configure API key.",
+        thought="No matching clickable node found in fallback mode.",
         action="done",
         done=True,
-        summary="Add a Gemini or OpenAI-compatible API key in Settings for full ReAct screen reasoning.",
+        summary="Add a Gemini or OpenAI-compatible API key in Settings for full ReAct UI Tree reasoning.",
         provider_used="fallback-react",
     )
 
@@ -155,8 +177,9 @@ async def next_react_step(req: ReActStepRequest) -> ReActStepResponse:
         "step_number": req.step_number,
         "max_steps": req.max_steps,
         "current_package": req.current_package,
-        "history": [h.model_dump() for h in req.history[-8:]],
-        "screen_nodes": req.screen_nodes[:60],
+        "ui_tree": req.ui_tree[:6000],
+        "history": [h.model_dump() for h in req.history[-10:]],
+        "screen_nodes": req.screen_nodes[:80],
     }
     prompt_text = f"{REACT_SYSTEM_PROMPT}\n\nState:\n{json.dumps(user_payload, ensure_ascii=False)}"
 

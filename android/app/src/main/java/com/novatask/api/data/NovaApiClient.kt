@@ -123,27 +123,33 @@ class NovaApiClient {
         stepNumber: Int,
         maxSteps: Int,
         currentPackage: String,
+        uiTree: String,
         nodes: List<ScreenNode>,
         history: List<ReActTurn>,
         screenshotBase64: String? = null
     ): Result<ReActTurn> = withContext(Dispatchers.IO) {
         runCatching {
             val nodesArr = JSONArray()
-            nodes.take(60).forEach { n ->
+            nodes.take(80).forEach { n ->
                 nodesArr.put(
                     JSONObject().apply {
+                        put("index", n.index)
+                        put("role", n.role)
                         put("text", n.text)
                         put("desc", n.desc)
                         put("id", n.id)
                         put("clickable", n.clickable)
+                        put("longClickable", n.longClickable)
+                        put("scrollable", n.scrollable)
                         put("editable", n.editable)
+                        put("checked", n.checked)
                         put("cx", n.cx)
                         put("cy", n.cy)
                     }
                 )
             }
             val histArr = JSONArray()
-            history.takeLast(8).forEach { h ->
+            history.takeLast(10).forEach { h ->
                 histArr.put(
                     JSONObject().apply {
                         put("step", h.step)
@@ -160,6 +166,7 @@ class NovaApiClient {
                 put("step_number", stepNumber)
                 put("max_steps", maxSteps)
                 put("current_package", currentPackage)
+                put("ui_tree", uiTree.take(6000))
                 put("screen_nodes", nodesArr)
                 put("history", histArr)
                 if (!screenshotBase64.isNullOrBlank()) {
@@ -185,7 +192,7 @@ class NovaApiClient {
 
             if (settings.directGeminiFallback && settings.geminiApiKey.isNotBlank()) {
                 return@runCatching reActDirectlyWithGemini(
-                    settings, goal, stepNumber, currentPackage, nodesArr, histArr, screenshotBase64
+                    settings, goal, stepNumber, currentPackage, uiTree, nodesArr, histArr, screenshotBase64
                 )
             }
             throw backendRes.exceptionOrNull() ?: IllegalStateException("ReAct API call failed")
@@ -226,16 +233,19 @@ Request: $prompt"""
         goal: String,
         stepNumber: Int,
         currentPackage: String,
+        uiTree: String,
         nodesArr: JSONArray,
         histArr: JSONArray,
         screenshotBase64: String?
     ): ReActTurn {
-        val prompt = """You are NovaTask ReAct Agent. Decide the SINGLE next Android action.
+        val prompt = """You are NovaTask ReAct Agent controlling Android via UI Tree + Vision. Decide the SINGLE next action.
 Return ONLY JSON:
-{"thought":"...","action":"tap|input_text|swipe|open_app|back|home|wait|notify|done","target":"...","x":0,"y":0,"text":"...","direction":"up|down|left|right","done":false,"summary":"..."}
+{"thought":"...","action":"tap|long_press|input_text|swipe|open_app|open_url|open_settings|back|home|recents|notifications|quick_settings|wait|notify|done","node_index":-1,"target":"...","x":0,"y":0,"text":"...","direction":"up|down|left|right","done":false,"summary":"..."}
 Goal: $goal
 Package: $currentPackage
 History: $histArr
+UI_Tree:
+${uiTree.take(6000)}
 ScreenNodes: $nodesArr"""
         val raw = callGeminiJson(settings.geminiApiKey, settings.geminiModel, prompt, screenshotBase64)
         val obj = extractJsonObject(raw)
@@ -338,6 +348,7 @@ ScreenNodes: $nodesArr"""
         step = stepNumber,
         thought = obj.optString("thought", ""),
         action = obj.optString("action", "wait"),
+        nodeIndex = obj.optInt("node_index", -1),
         target = obj.optString("target", ""),
         x = obj.optInt("x", 0),
         y = obj.optInt("y", 0),
