@@ -20,8 +20,8 @@ class NovaApiClient {
     ): Pair<Int, String> {
         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
             requestMethod = method
-            connectTimeout = 15000
-            readTimeout = 30000
+            connectTimeout = 20000
+            readTimeout = 60000
             setRequestProperty("Accept", "application/json")
             if (token.isNotBlank()) {
                 setRequestProperty("X-API-Token", token)
@@ -268,15 +268,15 @@ Request: $prompt"""
         histArr: JSONArray,
         screenshotBase64: String?
     ): ReActTurn {
-        val prompt = """You are NovaTask ReAct Agent controlling Android via UI Tree + Vision. Decide the SINGLE next action.
+        val prompt = """You are NovaTask ReAct Agent controlling Android via UI Tree. Decide the SINGLE next action.
 Return ONLY JSON:
 {"thought":"...","action":"tap|long_press|input_text|swipe|open_app|open_url|open_settings|back|home|recents|notifications|quick_settings|wait|notify|done","node_index":-1,"target":"...","x":0,"y":0,"text":"...","direction":"up|down|left|right","done":false,"summary":"..."}
 Goal: $goal
 Package: $currentPackage
+Step: $stepNumber
 History: $histArr
 UI_Tree:
-${uiTree.take(6000)}
-ScreenNodes: $nodesArr"""
+${uiTree.take(4500)}"""
         val raw = callGeminiJson(settings.geminiApiKey, settings.geminiModel, prompt, screenshotBase64)
         val obj = extractJsonObject(raw)
         return parseReActTurn(stepNumber, obj, "direct-gemini:${settings.geminiModel}")
@@ -297,20 +297,41 @@ ScreenNodes: $nodesArr"""
                 )
             )
         }
+        val genConfig = JSONObject()
+            .put("temperature", 0.1)
+            .put("responseMimeType", "application/json")
         val payload = JSONObject().apply {
             put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", parts)))
-            put("generationConfig", JSONObject().put("temperature", 0.1).put("responseMimeType", "application/json"))
+            put("generationConfig", genConfig)
         }
         val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey"
-        val (code, text) = request(url, "POST", payload)
-        if (code !in 200..299) error("Gemini HTTP $code: $text")
-        return JSONObject(text)
-            .getJSONArray("candidates")
-            .getJSONObject(0)
-            .getJSONObject("content")
-            .getJSONArray("parts")
-            .getJSONObject(0)
-            .getString("text")
+        var lastError: Exception? = null
+        for (attempt in 0..2) {
+            try {
+                val (code, text) = request(url, "POST", payload)
+                if (code in 200..299) {
+                    return JSONObject(text)
+                        .getJSONArray("candidates")
+                        .getJSONObject(0)
+                        .getJSONObject("content")
+                        .getJSONArray("parts")
+                        .getJSONObject(0)
+                        .getString("text")
+                }
+                if (code in listOf(429, 500, 502, 503, 504) && attempt < 2) {
+                    Thread.sleep(1500L * (attempt + 1))
+                    continue
+                }
+                error("Gemini HTTP $code: ${text.take(220)}")
+            } catch (e: Exception) {
+                lastError = e
+                if (attempt < 2) {
+                    Thread.sleep(1500L * (attempt + 1))
+                    continue
+                }
+            }
+        }
+        throw lastError ?: IllegalStateException("Gemini API request failed")
     }
 
     private fun extractJsonObject(text: String): JSONObject {

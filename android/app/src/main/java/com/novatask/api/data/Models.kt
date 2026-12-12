@@ -75,7 +75,7 @@ data class AppSettings(
     val apiToken: String = "",
     val aiProvider: String = "gemini",
     val geminiApiKey: String = "",
-    val geminiModel: String = "gemini-3.8-flash",
+    val geminiModel: String = "gemini-3.5-flash-lite",
     val openAiApiKey: String = "",
     val openAiBaseUrl: String = "https://api.openai.com/v1",
     val openAiModel: String = "gpt-4o-mini",
