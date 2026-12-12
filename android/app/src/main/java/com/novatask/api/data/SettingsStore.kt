@@ -6,7 +6,8 @@ class SettingsStore(context: Context) {
     private val prefs = context.getSharedPreferences("novatask_api_prefs", Context.MODE_PRIVATE)
 
     fun load(): AppSettings = AppSettings(
-        backendUrl = prefs.getString("backend_url", "http://10.0.2.2:8000") ?: "http://10.0.2.2:8000",
+        directMode = prefs.getBoolean("direct_mode", true),
+        backendUrl = prefs.getString("backend_url", "") ?: "",
         apiToken = prefs.getString("api_token", "") ?: "",
         aiProvider = prefs.getString("ai_provider", "gemini") ?: "gemini",
         geminiApiKey = prefs.getString("gemini_api_key", "") ?: "",
@@ -20,6 +21,7 @@ class SettingsStore(context: Context) {
 
     fun save(settings: AppSettings) {
         prefs.edit()
+            .putBoolean("direct_mode", settings.directMode)
             .putString("backend_url", settings.backendUrl.trim().trimEnd('/'))
             .putString("api_token", settings.apiToken.trim())
             .putString("ai_provider", settings.aiProvider.trim().lowercase())

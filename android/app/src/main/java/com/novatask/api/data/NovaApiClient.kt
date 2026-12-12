@@ -51,10 +51,26 @@ class NovaApiClient {
 
     suspend fun healthCheck(settings: AppSettings): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-            val (code, text) = request("${settings.backendUrl}/api/health", token = settings.apiToken)
-            if (code !in 200..299) error("HTTP $code: $text")
-            val json = JSONObject(text)
-            "Connected • v${json.optString("version")} • provider=${json.optString("provider")}"
+            if (settings.directMode || settings.backendUrl.isBlank()) {
+                if (settings.aiProvider == "gemini") {
+                    if (settings.geminiApiKey.isBlank()) error("Enter your Gemini API Key first.")
+                    val raw = callGeminiJson(
+                        settings.geminiApiKey,
+                        settings.geminiModel,
+                        "Return ONLY JSON: {\"ok\": true}",
+                        null
+                    )
+                    if (raw.isNotBlank()) "Direct Gemini Ready • ${settings.geminiModel}" else error("Empty response")
+                } else {
+                    if (settings.openAiApiKey.isBlank()) error("Enter your API Key first.")
+                    "Direct ${settings.aiProvider.uppercase()} Ready • ${settings.openAiModel}"
+                }
+            } else {
+                val (code, text) = request("${settings.backendUrl}/api/health", token = settings.apiToken)
+                if (code !in 200..299) error("HTTP $code: $text")
+                val json = JSONObject(text)
+                "Backend Connected • v${json.optString("version")} • provider=${json.optString("provider")}"
+            }
         }
     }
 
@@ -87,6 +103,12 @@ class NovaApiClient {
                     put("base_url", settings.openAiBaseUrl)
                     put("model", settings.openAiModel)
                 }
+            }
+            if (settings.directMode || settings.backendUrl.isBlank()) {
+                if (settings.aiProvider == "gemini" && settings.geminiApiKey.isNotBlank()) {
+                    return@runCatching planDirectlyWithGemini(settings, prompt, repeatRule)
+                }
+                error("Add your Gemini API Key in the API tab (no server required).")
             }
             val backendResult = runCatching {
                 val (code, text) = request("${settings.backendUrl}/api/tasks/plan", "POST", body, settings.apiToken)
@@ -183,6 +205,14 @@ class NovaApiClient {
                 }
             }
 
+            if (settings.directMode || settings.backendUrl.isBlank()) {
+                if (settings.aiProvider == "gemini" && settings.geminiApiKey.isNotBlank()) {
+                    return@runCatching reActDirectlyWithGemini(
+                        settings, goal, stepNumber, currentPackage, uiTree, nodesArr, histArr, screenshotBase64
+                    )
+                }
+                error("Add your Gemini API Key in the API tab to run ReAct directly on your phone.")
+            }
             val backendRes = runCatching {
                 val (code, text) = request("${settings.backendUrl}/api/agent/step", "POST", body, settings.apiToken)
                 if (code !in 200..299) error("HTTP $code: $text")

@@ -40,12 +40,38 @@ class NovaViewModel(app: Application) : AndroidViewModel(app) {
     val state: StateFlow<NovaUiState> = _state.asStateFlow()
 
     init {
-        refreshTasks()
+        val loaded = store.load()
+        _state.update {
+            it.copy(
+                settings = loaded,
+                isConnected = loaded.directMode && loaded.geminiApiKey.isNotBlank(),
+                connectionStatus = when {
+                    loaded.directMode && loaded.geminiApiKey.isNotBlank() -> "Direct Gemini • ${loaded.geminiModel}"
+                    loaded.directMode -> "Direct Mode • Add Gemini API Key in API tab"
+                    else -> "Backend mode • tap Refresh"
+                }
+            )
+        }
+        if (!loaded.directMode && loaded.backendUrl.isNotBlank()) {
+            refreshTasks()
+        }
     }
 
     fun updateSettings(newSettings: AppSettings) {
         store.save(newSettings)
-        _state.update { it.copy(settings = newSettings, statusMessage = "Settings saved") }
+        _state.update {
+            it.copy(
+                settings = newSettings,
+                isConnected = newSettings.directMode && newSettings.geminiApiKey.isNotBlank(),
+                connectionStatus = if (newSettings.directMode) {
+                    if (newSettings.geminiApiKey.isNotBlank()) "Direct Gemini • ${newSettings.geminiModel}"
+                    else "Direct Mode • Add Gemini API Key"
+                } else {
+                    "Backend mode"
+                },
+                statusMessage = "Settings saved"
+            )
+        }
     }
 
     fun testConnection() {
@@ -67,9 +93,24 @@ class NovaViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun refreshTasks() {
+        val s = _state.value.settings
+        if (s.directMode || s.backendUrl.isBlank()) {
+            _state.update {
+                it.copy(
+                    isLoading = false,
+                    isConnected = s.geminiApiKey.isNotBlank(),
+                    connectionStatus = if (s.geminiApiKey.isNotBlank()) {
+                        "Direct Gemini Ready • ${s.geminiModel}"
+                    } else {
+                        "Direct Mode • Paste Gemini API Key in API tab"
+                    }
+                )
+            }
+            return
+        }
         viewModelScope.launch {
             _state.update { it.copy(isLoading = true) }
-            api.listTasks(_state.value.settings)
+            api.listTasks(s)
                 .onSuccess { list ->
                     _state.update {
                         it.copy(
@@ -85,7 +126,7 @@ class NovaViewModel(app: Application) : AndroidViewModel(app) {
                         it.copy(
                             isLoading = false,
                             isConnected = false,
-                            statusMessage = "Backend unreachable (${err.message}). Direct Gemini fallback stays active."
+                            statusMessage = "Backend unreachable (${err.message}). Switch to Direct Mode."
                         )
                     }
                 }

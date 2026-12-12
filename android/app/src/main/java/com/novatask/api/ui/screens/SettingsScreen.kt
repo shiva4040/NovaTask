@@ -22,6 +22,7 @@ fun SettingsScreen(
     onTestConnection: () -> Unit
 ) {
     val context = LocalContext.current
+    var directMode by remember(state.settings) { mutableStateOf(state.settings.directMode) }
     var backendUrl by remember(state.settings) { mutableStateOf(state.settings.backendUrl) }
     var apiToken by remember(state.settings) { mutableStateOf(state.settings.apiToken) }
     var aiProvider by remember(state.settings) { mutableStateOf(state.settings.aiProvider) }
@@ -40,31 +41,23 @@ fun SettingsScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("API Settings", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Text("API Setup (No Server Needed)", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         Text(state.connectionStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
 
-        OutlinedTextField(
-            value = backendUrl,
-            onValueChange = { backendUrl = it },
-            label = { Text("FastAPI Backend URL") },
-            modifier = Modifier.fillMaxWidth()
-        )
-        OutlinedTextField(
-            value = apiToken,
-            onValueChange = { apiToken = it },
-            label = { Text("X-API-Token (Optional)") },
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        Text("Default AI Provider", style = MaterialTheme.typography.labelLarge)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("gemini", "openai", "custom").forEach { p ->
-                FilterChip(
-                    selected = aiProvider == p,
-                    onClick = { aiProvider = p },
-                    label = { Text(p.uppercase()) }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Direct API Mode", fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Call Gemini directly from phone — zero laptop/server needed.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+            Switch(checked = directMode, onCheckedChange = { directMode = it })
         }
 
         if (aiProvider == "gemini") {
@@ -72,6 +65,7 @@ fun SettingsScreen(
                 value = geminiKey,
                 onValueChange = { geminiKey = it },
                 label = { Text("Gemini API Key") },
+                placeholder = { Text("Paste your Gemini API key here") },
                 modifier = Modifier.fillMaxWidth()
             )
             OutlinedTextField(
@@ -101,6 +95,17 @@ fun SettingsScreen(
             )
         }
 
+        Text("Provider", style = MaterialTheme.typography.labelLarge)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("gemini", "openai", "custom").forEach { p ->
+                FilterChip(
+                    selected = aiProvider == p,
+                    onClick = { aiProvider = p },
+                    label = { Text(p.uppercase()) }
+                )
+            }
+        }
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -110,13 +115,22 @@ fun SettingsScreen(
             Switch(checked = sendScreenshots, onCheckedChange = { sendScreenshots = it })
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("Direct Gemini Fallback (No Backend)")
-            Switch(checked = directFallback, onCheckedChange = { directFallback = it })
+        if (!directMode) {
+            HorizontalDivider()
+            Text("Optional Backend Server", style = MaterialTheme.typography.labelLarge)
+            OutlinedTextField(
+                value = backendUrl,
+                onValueChange = { backendUrl = it },
+                label = { Text("FastAPI Backend URL") },
+                placeholder = { Text("http://192.168.1.x:8000") },
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = apiToken,
+                onValueChange = { apiToken = it },
+                label = { Text("X-API-Token (Optional)") },
+                modifier = Modifier.fillMaxWidth()
+            )
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -124,6 +138,7 @@ fun SettingsScreen(
                 onClick = {
                     onSave(
                         AppSettings(
+                            directMode = directMode,
                             backendUrl = backendUrl,
                             apiToken = apiToken,
                             aiProvider = aiProvider,
@@ -150,7 +165,7 @@ fun SettingsScreen(
             onClick = { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text("Open Accessibility Settings (Enable ReAct Agent)")
+            Text("Enable Accessibility (Required for Live Actions)")
         }
     }
 }

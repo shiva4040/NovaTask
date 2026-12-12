@@ -70,7 +70,8 @@ data class ReActTurn(
 )
 
 data class AppSettings(
-    val backendUrl: String = "http://10.0.2.2:8000",
+    val directMode: Boolean = true,
+    val backendUrl: String = "",
     val apiToken: String = "",
     val aiProvider: String = "gemini",
     val geminiApiKey: String = "",
