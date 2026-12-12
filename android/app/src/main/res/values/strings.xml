@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">NovaTask API</string>
-    <string name="accessibility_service_label">NovaTask ReAct Screen Agent</string>
+    <string name="accessibility_service_label">NovaTask API</string>
     <string name="accessibility_service_description">Allows NovaTask API to observe the visible screen structure and execute precise step-wise ReAct actions (tap, swipe, text input, back, home) requested by your configured AI API.</string>
 </resources>
