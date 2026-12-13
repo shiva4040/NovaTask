@@ -531,14 +531,20 @@
       margin-top: 28px;
     }
     .sound-btn {
-      background: rgba(255, 255, 255, 0.06);
+      width: 38px;
+      height: 38px;
+      display: grid;
+      place-items: center;
+      background: rgba(255, 255, 255, 0.05);
       border: 1px solid rgba(255, 255, 255, 0.14);
       color: var(--text);
-      border-radius: 999px;
-      padding: 7px 12px;
-      font-size: 12.5px;
-      font-weight: 600;
+      border-radius: 50%;
       cursor: pointer;
+      transition: background 0.18s ease, border-color 0.18s ease;
+    }
+    .sound-btn:hover {
+      background: rgba(255, 255, 255, 0.1);
+      border-color: rgba(255, 255, 255, 0.28);
     }
     @media (max-width: 900px) {
       .guide-panel.active { grid-template-columns: 1fr; }
@@ -686,9 +692,12 @@
           <a href="https://github.com/shiva4040/NovaTask/releases" target="_blank" rel="noopener">Releases</a>
         </div>
         <div style="display:flex;align-items:center;gap:10px;">
-          <button class="sound-btn" id="soundToggle" onclick="toggleSiteSound()" title="Toggle UI Click Sounds">🔊 Sound: ON</button>
+          <button class="sound-btn" id="soundToggle" onclick="toggleSiteSound()" title="Toggle UI Sound" aria-label="Toggle UI Sound">
+            <svg id="soundIconOn" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>
+            <svg id="soundIconOff" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none;"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><line x1="23" y1="9" x2="17" y2="15"></line><line x1="17" y1="9" x2="23" y2="15"></line></svg>
+          </button>
           <a class="nav-cta" href="https://github.com/shiva4040/NovaTask/releases/latest/download/NovaTask.apk">
-            Download v1.7.0 APK
+            Download v1.8.0 APK
           </a>
         </div>
       </nav>
@@ -701,7 +710,7 @@
       <div>
         <div class="pill">
           <span class="dot-live"></span>
-          NovaTask v1.7.0 • Android ReAct Agent
+          NovaTask v1.8.0 • Android ReAct Agent
         </div>
         <h1>
           Your Phone, Driven by <span class="grad-text">Pure Intelligence.</span>
@@ -711,7 +720,7 @@
         </p>
         <div class="cta-row">
           <a class="btn-primary" href="https://github.com/shiva4040/NovaTask/releases/latest/download/NovaTask.apk">
-            ⬇ Download NovaTask APK (v1.7.0)
+            ⬇ Download NovaTask APK (v1.8.0)
           </a>
           <a class="btn-secondary" href="https://github.com/shiva4040/NovaTask" target="_blank" rel="noopener">
             GitHub Repository →
@@ -733,12 +742,12 @@
         </div>
       </div>
 
-      <!-- Studio Minimalist Hero Image -->
+      <!-- Real NovaTask App Screenshot -->
       <div class="phone-stage">
         <img
-          src="/assets/hero-showcase.jpg"
-          alt="NovaTask Minimalist Studio Showcase"
-          style="width:100%;max-width:480px;border-radius:24px;border:1px solid rgba(255,255,255,0.12);box-shadow:0 28px 70px rgba(0,0,0,0.65);"
+          src="/assets/novatask-screen.jpg"
+          alt="NovaTask App Live Interface"
+          style="width:100%;max-width:300px;border-radius:30px;border:1px solid rgba(255,255,255,0.14);box-shadow:0 28px 70px rgba(0,0,0,0.7);"
         />
       </div>
     </section>
@@ -915,7 +924,7 @@
           <div class="eyebrow" style="color: var(--cyan); font-size: 12px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; margin-bottom: 8px;">About NovaTask</div>
           <h2>Designed for Real-World Android Automation</h2>
           <p>
-            NovaTask is an open-source, Kotlin &amp; Jetpack Compose Android agent built to execute multi-step tasks directly on your device using live Accessibility UI trees and multimodal vision.
+            NovaTask is created by <strong>Shiva</strong> as an open-source, Kotlin &amp; FastAPI powered Android agent built to execute multi-step tasks directly on your device using live Accessibility UI trees and multimodal vision.
           </p>
           <ul class="about-list">
             <li>No hardcoded screen coordinates or brittle scripts</li>
@@ -926,7 +935,7 @@
         </div>
         <div class="about-card-right">
           <img src="/assets/icon.png" alt="NovaTask App Icon" />
-          <h3 style="margin-bottom: 6px;">NovaTask v1.7.0</h3>
+          <h3 style="margin-bottom: 6px;">NovaTask v1.8.0</h3>
           <p style="font-size: 13px; color: var(--muted); margin-bottom: 18px;">
             Android 8.0+ • Signed Debug APK • Open Source
           </p>
@@ -940,10 +949,10 @@
 
   <footer>
     <div class="container footer-inner">
-      <div>© 2026 NovaTask • Built with Kotlin, Jetpack Compose &amp; FastAPI</div>
+      <div>© 2026 NovaTask • Created by Shiva • Powered by Kotlin &amp; FastAPI</div>
       <div class="footer-links">
         <a href="https://github.com/shiva4040/NovaTask" target="_blank" rel="noopener">GitHub</a>
-        <a href="https://github.com/shiva4040/NovaTask/releases/tag/v1.7.0" target="_blank" rel="noopener">v1.7.0 Release</a>
+        <a href="https://github.com/shiva4040/NovaTask/releases/tag/v1.8.0" target="_blank" rel="noopener">v1.8.0 Release</a>
       </div>
     </div>
   </footer>
@@ -980,7 +989,8 @@
 
     function toggleSiteSound() {
       siteSoundEnabled = !siteSoundEnabled;
-      document.getElementById("soundToggle").textContent = siteSoundEnabled ? "🔊 Sound: ON" : "🔇 Sound: OFF";
+      document.getElementById("soundIconOn").style.display = siteSoundEnabled ? "block" : "none";
+      document.getElementById("soundIconOff").style.display = siteSoundEnabled ? "none" : "block";
       if (siteSoundEnabled) playUiClick(780, 0.06);
     }
 
