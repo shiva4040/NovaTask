@@ -277,7 +277,7 @@ Request: $prompt"""
     ): String = """You are NovaTask, an autonomous Android agent & helpful assistant.
 Rules:
 1. If the user's request is a normal chat/question (no phone action needed), set "action":"done", "done":true, and put a natural, helpful answer in "summary" (reply in Hindi if the user spoke Hindi/Hinglish, else English).
-2. For phone/app tasks (including complex multi-step flows), pick the MOST DIRECT, MINIMAL single next atomic action (use open_app directly instead of HOME/drawer when opening an app).
+2. For phone/app tasks (including complex multi-step flows), pick the MOST DIRECT, MINIMAL single next atomic action (use open_app directly instead of HOME/drawer when opening an app). If open_app says not matched, ALWAYS go home, swipe up to open the App Drawer, and look for / tap the app icon — NEVER say an app is not installed without checking the App Drawer first.
 3. NEVER repeat an action from History that already failed or left the screen unchanged — pick an alternative node, scroll, or back.
 4. Keep "thought" concise and clear. When the task is finished, set "done":true and write a clear, complete final explanation in "summary" (matching the user's language).
 Return ONLY valid JSON:
@@ -528,4 +528,110 @@ ${uiTree.take(6000)}"""
         summary = obj.optString("summary", ""),
         providerUsed = obj.optString("provider_used", defaultProvider)
     )
+
+    data class VerifiedWorkflowResult(
+        val valid: Boolean,
+        val reason: String,
+        val summary: String,
+        val refinedSteps: List<ReActTurn>
+    )
+
+    suspend fun verifyAndRefineWorkflowWithAi(
+        settings: AppSettings,
+        goal: String,
+        steps: List<ReActTurn>,
+        summary: String
+    ): Result<VerifiedWorkflowResult> = withContext(Dispatchers.IO) {
+        runCatching {
+            val stepsJson = JSONArray()
+            steps.forEach { s ->
+                stepsJson.put(
+                    JSONObject().apply {
+                        put("step", s.step)
+                        put("action", s.action)
+                        put("target", s.target)
+                        put("text", s.text)
+                        put("direction", s.direction)
+                        put("thought", s.thought)
+                        put("observation", s.observation)
+                        put("done", s.done)
+                    }
+                )
+            }
+            val verifyPrompt = """You are NovaTask Workflow Auditor.
+Verify whether the recorded steps genuinely and accurately accomplished the user's Goal, and refine them into a clean, minimal, accurate replayable workflow.
+Rules:
+1. Set "valid": true ONLY if the steps actually completed the Goal (not random, failed, aborted, or claiming app missing without checking).
+2. Remove any failed, duplicate, or noisy steps in "refined_steps" and edit/clean step descriptions so every step is clear and accurate.
+3. Return ONLY valid JSON:
+{"valid":true,"reason":"...","summary":"...","refined_steps":[{"action":"...","target":"...","text":"...","direction":"up","thought":"...","done":false}]}
+Goal: $goal
+FinalSummary: $summary
+RecordedSteps: $stepsJson"""
+
+            val raw = when {
+                settings.aiProvider == "gemini" && settings.geminiApiKey.isNotBlank() ->
+                    callGeminiJson(settings.geminiApiKey, settings.geminiModel, verifyPrompt, null)
+                settings.aiProvider == "anthropic" && settings.openAiApiKey.isNotBlank() -> {
+                    val url = URL("${settings.openAiBaseUrl.trimEnd('/')}/messages")
+                    val payload = JSONObject()
+                        .put("model", settings.openAiModel)
+                        .put("max_tokens", 1024)
+                        .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", verifyPrompt)))
+                    val conn = (url.openConnection() as HttpURLConnection).apply {
+                        requestMethod = "POST"; connectTimeout = 15000; readTimeout = 30000; doOutput = true
+                        setRequestProperty("Content-Type", "application/json")
+                        setRequestProperty("x-api-key", settings.openAiApiKey)
+                        setRequestProperty("anthropic-version", "2023-06-01")
+                    }
+                    OutputStreamWriter(conn.outputStream).use { it.write(payload.toString()) }
+                    val resp = (if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream).bufferedReader().readText()
+                    conn.disconnect()
+                    JSONObject(resp).getJSONArray("content").getJSONObject(0).optString("text", "{}")
+                }
+                settings.openAiApiKey.isNotBlank() -> {
+                    val url = URL("${settings.openAiBaseUrl.trimEnd('/')}/chat/completions")
+                    val payload = JSONObject()
+                        .put("model", settings.openAiModel)
+                        .put("temperature", 0.1)
+                        .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", verifyPrompt)))
+                    val conn = (url.openConnection() as HttpURLConnection).apply {
+                        requestMethod = "POST"; connectTimeout = 15000; readTimeout = 30000; doOutput = true
+                        setRequestProperty("Content-Type", "application/json")
+                        setRequestProperty("Authorization", "Bearer ${settings.openAiApiKey}")
+                    }
+                    OutputStreamWriter(conn.outputStream).use { it.write(payload.toString()) }
+                    val resp = (if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream).bufferedReader().readText()
+                    conn.disconnect()
+                    JSONObject(resp).getJSONArray("choices").getJSONObject(0).getJSONObject("message").optString("content", "{}")
+                }
+                else -> error("No API key configured for workflow verification")
+            }
+
+            val obj = extractJsonObject(raw)
+            val valid = obj.optBoolean("valid", false)
+            val reason = obj.optString("reason", "")
+            val cleanSummary = obj.optString("summary", summary).ifBlank { summary }
+            val refinedArr = obj.optJSONArray("refined_steps") ?: JSONArray()
+            val refined = (0 until refinedArr.length()).map { idx ->
+                val s = refinedArr.getJSONObject(idx)
+                ReActTurn(
+                    step = idx + 1,
+                    thought = s.optString("thought", ""),
+                    action = s.optString("action", "tap"),
+                    target = s.optString("target", ""),
+                    text = s.optString("text", ""),
+                    direction = s.optString("direction", "up"),
+                    done = s.optBoolean("done", idx == refinedArr.length() - 1),
+                    summary = if (idx == refinedArr.length() - 1) cleanSummary else ""
+                )
+            }
+            VerifiedWorkflowResult(
+                valid = valid,
+                reason = reason,
+                summary = cleanSummary,
+                refinedSteps = refined
+            )
+        }
+    }
 }

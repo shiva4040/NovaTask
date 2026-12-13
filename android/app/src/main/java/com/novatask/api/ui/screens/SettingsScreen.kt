@@ -208,31 +208,41 @@ fun SettingsScreen(
 
         val scope = rememberCoroutineScope()
         val installedVer = remember { GitHubAutoUpdater.getInstalledVersionName(context) }
-        var updateStatus by remember { mutableStateOf("Checking for updates...") }
+        var updateStatus by remember { mutableStateOf("Installed: v$installedVer • Checking GitHub...") }
         var latestApkUrl by remember { mutableStateOf(GitHubAutoUpdater.DEFAULT_APK_URL) }
         var downloadProgress by remember { mutableStateOf<Float?>(null) }
-        var downloadedApk by remember { mutableStateOf<java.io.File?>(null) }
+        var downloadedApk by remember {
+            mutableStateOf(
+                java.io.File(context.cacheDir, "updates/NovaTask.apk").takeIf { it.exists() }
+            )
+        }
 
-        LaunchedEffect(Unit) {
+        suspend fun refreshUpdateStatus() {
             val res = GitHubAutoUpdater.checkLatestRelease(installedVer).getOrNull()
+            val cachedVer = downloadedApk?.takeIf { it.exists() }?.let { GitHubAutoUpdater.getApkVersionName(context, it) }
             if (res != null) {
                 latestApkUrl = res.apkUrl
-                updateStatus = if (res.isNewer) {
-                    val noteSummary = res.notes.trim().take(200)
-                    if (noteSummary.isNotBlank()) {
-                        "Update available: ${res.tagName} (Installed: v$installedVer)\n$noteSummary"
-                    } else {
-                        "Update available: ${res.tagName} (Installed: v$installedVer)"
-                    }
+                if (res.isNewer) {
+                    val noteSummary = res.notes.trim().take(240)
+                    val dlLine = if (!cachedVer.isNullOrBlank()) "\nDownloaded APK: v$cachedVer (tap Install)" else ""
+                    updateStatus = "Update available: ${res.tagName} (Installed: v$installedVer)$dlLine" +
+                        if (noteSummary.isNotBlank()) "\n$noteSummary" else ""
                 } else {
-                    "Up to date (v$installedVer)"
+                    val installedNotes = GitHubAutoUpdater.fetchReleaseNotesForVersion(installedVer).take(240)
+                    updateStatus = "Up to date (Installed: v$installedVer)" +
+                        if (installedNotes.isNotBlank()) "\n$installedNotes" else ""
                 }
             } else {
-                updateStatus = "Installed: v$installedVer"
+                updateStatus = "Installed: v$installedVer" +
+                    if (!cachedVer.isNullOrBlank()) " • Downloaded APK: v$cachedVer" else ""
             }
         }
 
-        Text("App Version & Auto-Update (v$installedVer)", style = MaterialTheme.typography.labelLarge)
+        LaunchedEffect(Unit) {
+            refreshUpdateStatus()
+        }
+
+        Text("Installed Version: v$installedVer", style = MaterialTheme.typography.labelLarge)
         Text(updateStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
         if (downloadProgress != null) {
             LinearProgressIndicator(progress = { downloadProgress ?: 0f }, modifier = Modifier.fillMaxWidth())
@@ -241,24 +251,8 @@ fun SettingsScreen(
             OutlinedButton(
                 onClick = {
                     scope.launch {
-                        updateStatus = "Checking GitHub..."
-                        val res = GitHubAutoUpdater.checkLatestRelease(installedVer)
-                        res.fold(
-                            onSuccess = { info ->
-                                latestApkUrl = info.apkUrl
-                                updateStatus = if (info.isNewer) {
-                                    val noteSummary = info.notes.trim().take(200)
-                                    if (noteSummary.isNotBlank()) {
-                                        "Update available: ${info.tagName}\n$noteSummary"
-                                    } else {
-                                        "Update available: ${info.tagName}"
-                                    }
-                                } else {
-                                    "Up to date (v$installedVer)"
-                                }
-                            },
-                            onFailure = { updateStatus = "Check failed (offline)" }
-                        )
+                        updateStatus = "Installed: v$installedVer • Checking GitHub..."
+                        refreshUpdateStatus()
                     }
                 },
                 modifier = Modifier.weight(1f)

@@ -342,7 +342,7 @@ class NovaAccessibilityService : AccessibilityService() {
             if (launch != null) startActivity(launch)
             "Opened ${match.loadLabel(pm)}"
         } else {
-            "App not found for '$target'"
+            "App '$target' not matched by package name — use home + swipe up to open the App Drawer and tap '$target' directly"
         }
     }
 

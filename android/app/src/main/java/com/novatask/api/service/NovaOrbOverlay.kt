@@ -47,12 +47,10 @@ class NovaOrbOverlay(private val context: Context) {
     private var layoutParams: WindowManager.LayoutParams? = null
     private var quickInput: EditText? = null
     private var muteBtn: TextView? = null
-    private var alwaysMicBtn: TextView? = null
-    private var singleMicBtn: TextView? = null
+    private var micBtnView: TextView? = null
 
     private var speechRecognizer: SpeechRecognizer? = null
-    private var alwaysMicActive = false
-    private var singleShotListening = false
+    private var voiceActive = false
 
     fun show() {
         val isA11y = context is AccessibilityService
@@ -94,16 +92,11 @@ class NovaOrbOverlay(private val context: Context) {
             }
 
             val panel = LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                background = panelBg
-                setPadding((10 * density).toInt(), (10 * density).toInt(), (10 * density).toInt(), (10 * density).toInt())
-                visibility = View.GONE
-            }
-
-            // Row 1: Input + Go button
-            val inputRow = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
+                background = panelBg
+                setPadding((10 * density).toInt(), (8 * density).toInt(), (10 * density).toInt(), (8 * density).toInt())
+                visibility = View.GONE
             }
 
             val inputBg = GradientDrawable().apply {
@@ -119,7 +112,7 @@ class NovaOrbOverlay(private val context: Context) {
                 textSize = 13f
                 background = inputBg
                 setPadding((10 * density).toInt(), (7 * density).toInt(), (10 * density).toInt(), (7 * density).toInt())
-                width = (176 * density).toInt()
+                width = (146 * density).toInt()
                 setSingleLine(true)
             }
 
@@ -137,7 +130,7 @@ class NovaOrbOverlay(private val context: Context) {
                 minimumWidth = 0
                 minHeight = 0
                 minimumHeight = 0
-                setPadding((14 * density).toInt(), (7 * density).toInt(), (14 * density).toInt(), (7 * density).toInt())
+                setPadding((13 * density).toInt(), (7 * density).toInt(), (13 * density).toInt(), (7 * density).toInt())
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
@@ -152,56 +145,39 @@ class NovaOrbOverlay(private val context: Context) {
                     }
                 }
             }
-            inputRow.addView(input)
-            inputRow.addView(goBtn)
 
-            // Row 2: Mic | Always Mic | Mute | End
-            val controlsRow = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { topMargin = (8 * density).toInt() }
-            }
-
-            fun makeChip(label: String, bgColor: Int, marginEndDp: Int = 6): TextView {
+            fun makeCircleIcon(symbol: String, bgColor: Int): TextView {
                 val bg = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
                     setColor(bgColor)
-                    cornerRadius = 10 * density
-                    setStroke((1 * density).toInt(), Color.argb(90, 255, 255, 255))
+                    setStroke((1 * density).toInt(), Color.argb(110, 255, 255, 255))
                 }
+                val sz = (36 * density).toInt()
                 return TextView(context).apply {
-                    text = label
-                    textSize = 11.5f
+                    text = symbol
+                    textSize = 15f
+                    gravity = Gravity.CENTER
                     setTextColor(Color.WHITE)
                     background = bg
-                    setPadding((9 * density).toInt(), (5 * density).toInt(), (9 * density).toInt(), (5 * density).toInt())
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT
-                    ).apply { rightMargin = (marginEndDp * density).toInt() }
-                }
-            }
-
-            val micBtn = makeChip("Mic", Color.rgb(30, 41, 59)).apply {
-                setOnClickListener {
-                    it.playSoundEffect(SoundEffectConstants.CLICK)
-                    if (alwaysMicActive) {
-                        stopContinuousMic()
+                    layoutParams = LinearLayout.LayoutParams(sz, sz).apply {
+                        leftMargin = (8 * density).toInt()
                     }
-                    startSingleVoicePrompt()
                 }
             }
 
-            val alwaysBtn = makeChip("Always Mic", Color.rgb(30, 41, 59)).apply {
+            val micView = makeCircleIcon("🎙", Color.rgb(24, 24, 34)).apply {
                 setOnClickListener {
                     it.playSoundEffect(SoundEffectConstants.CLICK)
-                    if (alwaysMicActive) stopContinuousMic() else startContinuousMic()
+                    if (voiceActive) {
+                        stopVoiceMode()
+                    } else {
+                        startVoiceMode()
+                    }
                 }
             }
 
-            val muteView = makeChip(if (runner.isMuted.value) "Unmute" else "Mute", Color.rgb(30, 41, 59)).apply {
+            val muteView = makeCircleIcon("🔇", Color.rgb(24, 24, 34)).apply {
+                visibility = View.GONE
                 setOnClickListener {
                     it.playSoundEffect(SoundEffectConstants.CLICK)
                     val muted = runner.toggleMute()
@@ -209,21 +185,10 @@ class NovaOrbOverlay(private val context: Context) {
                 }
             }
 
-            val endBtn = makeChip("End", Color.rgb(153, 27, 27), marginEndDp = 0).apply {
-                setOnClickListener {
-                    it.playSoundEffect(SoundEffectConstants.CLICK)
-                    runner.stopTask(announce = true)
-                    toggleSidePanel(false)
-                }
-            }
-
-            controlsRow.addView(micBtn)
-            controlsRow.addView(alwaysBtn)
-            controlsRow.addView(muteView)
-            controlsRow.addView(endBtn)
-
-            panel.addView(inputRow)
-            panel.addView(controlsRow)
+            panel.addView(input)
+            panel.addView(goBtn)
+            panel.addView(micView)
+            panel.addView(muteView)
 
             val orb = AuroraFogOrbView(context).apply {
                 layoutParams = LinearLayout.LayoutParams(orbSize, orbSize).apply {
@@ -269,8 +234,7 @@ class NovaOrbOverlay(private val context: Context) {
                 stepPill = pill
                 orbView = orb
                 muteBtn = muteView
-                alwaysMicBtn = alwaysBtn
-                singleMicBtn = micBtn
+                micBtnView = micView
                 layoutParams = params
                 refreshControlStyles(runner.isMuted.value)
             }
@@ -289,20 +253,16 @@ class NovaOrbOverlay(private val context: Context) {
 
     private fun refreshControlStyles(muted: Boolean) {
         muteBtn?.apply {
-            text = if (muted) "Muted" else "Mute"
+            visibility = if (voiceActive) View.VISIBLE else View.GONE
+            text = if (muted) "🔇" else "🔊"
             (background as? GradientDrawable)?.setColor(
-                if (muted) Color.rgb(185, 28, 28) else Color.rgb(30, 41, 59)
+                if (muted) Color.rgb(185, 28, 28) else Color.rgb(24, 24, 34)
             )
         }
-        alwaysMicBtn?.apply {
-            text = if (alwaysMicActive) "Live ON" else "Always Mic"
+        micBtnView?.apply {
+            text = "🎙"
             (background as? GradientDrawable)?.setColor(
-                if (alwaysMicActive) Color.rgb(22, 163, 74) else Color.rgb(30, 41, 59)
-            )
-        }
-        singleMicBtn?.apply {
-            (background as? GradientDrawable)?.setColor(
-                if (singleShotListening) Color.rgb(59, 130, 246) else Color.rgb(30, 41, 59)
+                if (voiceActive) Color.rgb(22, 163, 74) else Color.rgb(24, 24, 34)
             )
         }
     }
@@ -327,50 +287,36 @@ class NovaOrbOverlay(private val context: Context) {
         }
     }
 
-    private fun startSingleVoicePrompt() {
-        singleShotListening = true
-        refreshControlStyles(runner.isMuted.value)
-        launchRecognizerOnce { spoken ->
-            singleShotListening = false
-            refreshControlStyles(runner.isMuted.value)
-            if (!spoken.isNullOrBlank()) {
-                handleSpokenPhrase(spoken, fromContinuous = false)
-            }
-        }
-    }
-
-    private fun startContinuousMic() {
-        alwaysMicActive = true
+    private fun startVoiceMode() {
+        voiceActive = true
         refreshControlStyles(runner.isMuted.value)
         orbView?.setActive(true)
-        runner.speakDirect("Always on mic active.", queue = false)
         listenNextLoop()
     }
 
-    private fun stopContinuousMic() {
-        alwaysMicActive = false
-        singleShotListening = false
+    private fun stopVoiceMode() {
+        voiceActive = false
         runCatching { speechRecognizer?.cancel() }
         refreshControlStyles(runner.isMuted.value)
         orbView?.setActive(runner.isRunning.value)
     }
 
     private fun listenNextLoop() {
-        if (!alwaysMicActive) return
+        if (!voiceActive) return
         mainHandler.postDelayed({
-            if (!alwaysMicActive) return@postDelayed
+            if (!voiceActive) return@postDelayed
             launchRecognizerOnce { spoken ->
                 if (!spoken.isNullOrBlank()) {
-                    handleSpokenPhrase(spoken, fromContinuous = true)
+                    handleSpokenPhrase(spoken)
                 }
-                if (alwaysMicActive) {
+                if (voiceActive) {
                     mainHandler.postDelayed({ listenNextLoop() }, 550)
                 }
             }
-        }, 250)
+        }, 200)
     }
 
-    private fun handleSpokenPhrase(raw: String, fromContinuous: Boolean) {
+    private fun handleSpokenPhrase(raw: String) {
         val text = raw.trim()
         if (text.isEmpty()) return
         val lower = text.lowercase()
@@ -378,7 +324,7 @@ class NovaOrbOverlay(private val context: Context) {
         when {
             lower.contains("stop listening") || lower.contains("mic off") ||
                 lower.contains("माइक बंद") || lower.contains("सुनना बंद") -> {
-                stopContinuousMic()
+                stopVoiceMode()
                 runner.speakDirect("Listening stopped.", queue = false)
                 updateStep("Mic Off")
             }
@@ -388,7 +334,6 @@ class NovaOrbOverlay(private val context: Context) {
                 runner.speakDirect("Task stopped.", queue = false)
             }
             else -> {
-                if (!fromContinuous) toggleSidePanel(false)
                 runner.startTask(text)
             }
         }
@@ -480,7 +425,7 @@ class NovaOrbOverlay(private val context: Context) {
             val pill = stepPill ?: return@post
             if (label.isNullOrBlank()) {
                 pill.visibility = View.GONE
-                orbView?.setActive(alwaysMicActive)
+                orbView?.setActive(voiceActive)
             } else {
                 pill.text = label
                 pill.visibility = View.VISIBLE
@@ -496,7 +441,7 @@ class NovaOrbOverlay(private val context: Context) {
 
     fun hide() {
         mainHandler.post {
-            stopContinuousMic()
+            stopVoiceMode()
             runCatching { speechRecognizer?.destroy() }
             speechRecognizer = null
             orbView?.stopAnim()

@@ -63,6 +63,28 @@ object GitHubAutoUpdater {
         }
     }
 
+    fun getApkVersionName(context: Context, apkFile: File): String? {
+        return try {
+            context.packageManager.getPackageArchiveInfo(apkFile.absolutePath, 0)?.versionName
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    suspend fun fetchReleaseNotesForVersion(versionName: String): String = withContext(Dispatchers.IO) {
+        val tag = if (versionName.startsWith("v", ignoreCase = true)) versionName else "v$versionName"
+        runCatching {
+            val conn = (URL("https://api.github.com/repos/shiva4040/NovaTask/releases/tags/$tag").openConnection() as HttpURLConnection).apply {
+                connectTimeout = 5000
+                readTimeout = 5000
+                setRequestProperty("Accept", "application/vnd.github+json")
+            }
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            conn.disconnect()
+            JSONObject(body).optString("body", "").trim()
+        }.getOrDefault("")
+    }
+
     fun isNewerVersion(remoteTag: String, installedVersion: String): Boolean {
         val remoteParts = normalizeParts(remoteTag)
         val localParts = normalizeParts(installedVersion)

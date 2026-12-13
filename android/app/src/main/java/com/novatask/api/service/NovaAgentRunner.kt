@@ -203,11 +203,24 @@ class NovaAgentRunner private constructor(private val appContext: Context) {
                 delay(950)
             }
 
-            if (!hadError && history.isNotEmpty() && NovaAccessibilityService.instance != null) {
-                val finalSummary = history.lastOrNull()?.summary?.ifBlank { "Completed in ${history.size} steps" }
+            if (!hadError && history.isNotEmpty() && NovaAccessibilityService.instance != null && history.lastOrNull()?.done == true) {
+                val rawSummary = history.lastOrNull()?.summary?.ifBlank { "Completed in ${history.size} steps" }
                     ?: "Completed"
-                val updated = workflowStore.saveSuccessfulWorkflow(cleanGoal, history.toList(), finalSummary)
-                _events.tryEmit(NovaBusEvent.WorkflowsUpdated(updated))
+                val activeSettings = settingsStore.load()
+                val verified = api.verifyAndRefineWorkflowWithAi(
+                    settings = activeSettings,
+                    goal = cleanGoal,
+                    steps = history.toList(),
+                    summary = rawSummary
+                ).getOrNull()
+                if (verified != null && verified.valid && verified.refinedSteps.isNotEmpty()) {
+                    val updated = workflowStore.saveSuccessfulWorkflow(
+                        cleanGoal,
+                        verified.refinedSteps,
+                        verified.summary
+                    )
+                    _events.tryEmit(NovaBusEvent.WorkflowsUpdated(updated))
+                }
             }
 
             delay(1200)
