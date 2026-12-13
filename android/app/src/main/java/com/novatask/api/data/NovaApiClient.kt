@@ -171,7 +171,7 @@ class NovaApiClient {
                 )
             }
             val histArr = JSONArray()
-            history.takeLast(10).forEach { h ->
+            history.takeLast(15).forEach { h ->
                 histArr.put(
                     JSONObject().apply {
                         put("step", h.step)
@@ -268,6 +268,27 @@ Request: $prompt"""
         )
     }
 
+    private fun buildReActPrompt(
+        goal: String,
+        stepNumber: Int,
+        currentPackage: String,
+        uiTree: String,
+        histArr: JSONArray
+    ): String = """You are NovaTask, an autonomous Android agent & helpful assistant.
+Rules:
+1. If the user's request is a normal chat/question (no phone action needed), set "action":"done", "done":true, and put a natural, helpful answer in "summary" (reply in Hindi if the user spoke Hindi/Hinglish, else English).
+2. For phone/app tasks (including complex multi-step flows), pick the MOST DIRECT, MINIMAL single next atomic action (use open_app directly instead of HOME/drawer when opening an app).
+3. NEVER repeat an action from History that already failed or left the screen unchanged — pick an alternative node, scroll, or back.
+4. Keep "thought" concise and clear. When the task is finished, set "done":true and write a clear, complete final explanation in "summary" (matching the user's language).
+Return ONLY valid JSON:
+{"thought":"...","action":"tap|long_press|input_text|swipe|open_app|open_url|open_settings|back|home|recents|notifications|quick_settings|wait|notify|done","node_index":-1,"target":"...","x":0,"y":0,"text":"...","direction":"up|down|left|right","done":false,"summary":"..."}
+Goal: $goal
+Package: $currentPackage
+Step: $stepNumber
+History: $histArr
+UI_Tree:
+${uiTree.take(6000)}"""
+
     private fun reActDirectlyWithGemini(
         settings: AppSettings,
         goal: String,
@@ -278,15 +299,7 @@ Request: $prompt"""
         histArr: JSONArray,
         screenshotBase64: String?
     ): ReActTurn {
-        val prompt = """You are NovaTask, an autonomous Android agent. Pick the MOST DIRECT, MINIMAL single next action (avoid unnecessary HOME/scrolls; use open_app directly when opening an app).
-Return ONLY JSON:
-{"thought":"...","action":"tap|long_press|input_text|swipe|open_app|open_url|open_settings|back|home|recents|notifications|quick_settings|wait|notify|done","node_index":-1,"target":"...","x":0,"y":0,"text":"...","direction":"up|down|left|right","done":false,"summary":"..."}
-Goal: $goal
-Package: $currentPackage
-Step: $stepNumber
-History: $histArr
-UI_Tree:
-${uiTree.take(4500)}"""
+        val prompt = buildReActPrompt(goal, stepNumber, currentPackage, uiTree, histArr)
         val raw = callGeminiJson(settings.geminiApiKey, settings.geminiModel, prompt, screenshotBase64)
         val obj = extractJsonObject(raw)
         return parseReActTurn(stepNumber, obj, "direct-gemini:${settings.geminiModel}")
@@ -301,15 +314,7 @@ ${uiTree.take(4500)}"""
         histArr: JSONArray,
         screenshotBase64: String?
     ): ReActTurn {
-        val prompt = """You are NovaTask, an autonomous Android agent. Pick the MOST DIRECT, MINIMAL single next action (avoid unnecessary HOME/scrolls; use open_app directly when opening an app).
-Return ONLY JSON:
-{"thought":"...","action":"tap|long_press|input_text|swipe|open_app|open_url|open_settings|back|home|recents|notifications|quick_settings|wait|notify|done","node_index":-1,"target":"...","x":0,"y":0,"text":"...","direction":"up|down|left|right","done":false,"summary":"..."}
-Goal: $goal
-Package: $currentPackage
-Step: $stepNumber
-History: $histArr
-UI_Tree:
-${uiTree.take(4500)}"""
+        val prompt = buildReActPrompt(goal, stepNumber, currentPackage, uiTree, histArr)
         val base = settings.openAiBaseUrl.trimEnd('/')
         val url = URL("$base/chat/completions")
         val contentArr = JSONArray().put(JSONObject().put("type", "text").put("text", prompt))
@@ -355,15 +360,7 @@ ${uiTree.take(4500)}"""
         histArr: JSONArray,
         screenshotBase64: String?
     ): ReActTurn {
-        val prompt = """You are NovaTask, an autonomous Android agent. Pick the MOST DIRECT, MINIMAL single next action (avoid unnecessary HOME/scrolls; use open_app directly when opening an app).
-Return ONLY JSON:
-{"thought":"...","action":"tap|long_press|input_text|swipe|open_app|open_url|open_settings|back|home|recents|notifications|quick_settings|wait|notify|done","node_index":-1,"target":"...","x":0,"y":0,"text":"...","direction":"up|down|left|right","done":false,"summary":"..."}
-Goal: $goal
-Package: $currentPackage
-Step: $stepNumber
-History: $histArr
-UI_Tree:
-${uiTree.take(4500)}"""
+        val prompt = buildReActPrompt(goal, stepNumber, currentPackage, uiTree, histArr)
         val contentArr = JSONArray().put(JSONObject().put("type", "text").put("text", prompt))
         if (!screenshotBase64.isNullOrBlank()) {
             contentArr.put(

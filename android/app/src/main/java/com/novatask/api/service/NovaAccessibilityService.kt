@@ -29,6 +29,7 @@ class NovaAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        NovaAgentRunner.get(applicationContext)
         orbOverlay = NovaOrbOverlay(this).also { it.show() }
     }
 
@@ -41,7 +42,7 @@ class NovaAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // UI Tree is captured on-demand before every ReAct step for maximum accuracy.
+        orbOverlay?.ensureVisible()
     }
 
     override fun onInterrupt() {}
