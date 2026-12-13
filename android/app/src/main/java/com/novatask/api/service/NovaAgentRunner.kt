@@ -112,7 +112,7 @@ class NovaAgentRunner private constructor(private val appContext: Context) {
         }
     }
 
-    fun startTask(goal: String, maxSteps: Int = 30) {
+    fun startTask(goal: String, maxSteps: Int = 45) {
         val cleanGoal = goal.trim()
         if (cleanGoal.isBlank()) return
 
@@ -170,11 +170,31 @@ class NovaAgentRunner private constructor(private val appContext: Context) {
                     )
                 }
 
-                val actionKey = "${turn.action.lowercase()}|${turn.target.trim()}|${turn.text.trim()}|${turn.direction.trim()}"
-                val isRepeatedAction = !turn.done && actionKey == lastActionKey
+                // Guard against premature done=true right after open_app/search/scroll on multi-step creation tasks
+                val prevAction = history.lastOrNull()?.action?.lowercase()
+                val looksIncomplete = turn.done && !hadError && history.isNotEmpty() && step < 8 &&
+                    prevAction in setOf("open_app", "home", "swipe", "input_text", "wait") &&
+                    Regex("\\b(create|make|save|collection|send|post|banao|banana|calculate|multiply|add|set)\\b", RegexOption.IGNORE_CASE)
+                        .containsMatchIn(cleanGoal)
+                val effectiveTurn = if (looksIncomplete) {
+                    turn.copy(
+                        done = false,
+                        action = "wait",
+                        observation = "Premature done rejected: you only ran '$prevAction' and have NOT finished '$cleanGoal'. Inspect the current screen and execute the remaining steps."
+                    )
+                } else {
+                    turn
+                }
 
-                val rawObservation = activeSvc?.executeAction(turn)
-                    ?: "Dry-run: ${turn.action} '${turn.target.ifBlank { turn.text }}'"
+                val actionKey = "${effectiveTurn.action.lowercase()}|${effectiveTurn.target.trim()}|${effectiveTurn.text.trim()}|${effectiveTurn.direction.trim()}"
+                val isRepeatedAction = !effectiveTurn.done && actionKey == lastActionKey
+
+                val rawObservation = if (looksIncomplete) {
+                    effectiveTurn.observation
+                } else {
+                    activeSvc?.executeAction(effectiveTurn)
+                        ?: "Dry-run: ${effectiveTurn.action} '${effectiveTurn.target.ifBlank { effectiveTurn.text }}'"
+                }
 
                 val finalObservation = if (isRepeatedAction) {
                     consecutiveSameCount++
@@ -184,12 +204,12 @@ class NovaAgentRunner private constructor(private val appContext: Context) {
                     rawObservation
                 }
 
-                val recorded = turn.copy(observation = finalObservation)
+                val recorded = effectiveTurn.copy(observation = finalObservation)
                 history.add(recorded)
                 _events.tryEmit(NovaBusEvent.TurnsUpdated(cleanGoal, history.toList()))
 
                 val stepText = formatStepText(recorded, hindi)
-                val shouldAnnounce = recorded.done || (!isRepeatedAction && stepText != lastAnnouncedText)
+                val shouldAnnounce = recorded.done || (!looksIncomplete && !isRepeatedAction && stepText != lastAnnouncedText)
 
                 if (shouldAnnounce) {
                     lastAnnouncedText = stepText
