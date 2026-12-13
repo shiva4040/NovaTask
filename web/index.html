@@ -531,20 +531,35 @@
       margin-top: 28px;
     }
     .sound-btn {
-      width: 38px;
-      height: 38px;
-      display: grid;
-      place-items: center;
-      background: rgba(255, 255, 255, 0.05);
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      color: var(--text);
-      border-radius: 50%;
+      width: 44px;
+      height: 22px;
+      padding: 3px;
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      background: #18181b;
+      border: 1.5px solid rgba(255, 255, 255, 0.25);
+      border-radius: 3px;
       cursor: pointer;
-      transition: background 0.18s ease, border-color 0.18s ease;
+      transition: justify-content 0.18s ease, border-color 0.18s ease;
     }
     .sound-btn:hover {
-      background: rgba(255, 255, 255, 0.1);
-      border-color: rgba(255, 255, 255, 0.28);
+      border-color: rgba(255, 255, 255, 0.5);
+    }
+    .sound-btn .switch-block {
+      width: 14px;
+      height: 14px;
+      border-radius: 2px;
+      background: #dc2626;
+      box-shadow: 0 0 8px rgba(220, 38, 38, 0.6);
+      transition: background 0.18s ease, box-shadow 0.18s ease;
+    }
+    .sound-btn.off {
+      justify-content: flex-start;
+    }
+    .sound-btn.off .switch-block {
+      background: #52525b;
+      box-shadow: none;
     }
     @media (max-width: 900px) {
       .guide-panel.active { grid-template-columns: 1fr; }
@@ -691,10 +706,9 @@
           <a href="#about">About</a>
           <a href="https://github.com/shiva4040/NovaTask/releases" target="_blank" rel="noopener">Releases</a>
         </div>
-        <div style="display:flex;align-items:center;gap:10px;">
-          <button class="sound-btn" id="soundToggle" onclick="toggleSiteSound()" title="Toggle UI Sound" aria-label="Toggle UI Sound">
-            <svg id="soundIconOn" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>
-            <svg id="soundIconOff" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none;"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><line x1="23" y1="9" x2="17" y2="15"></line><line x1="17" y1="9" x2="23" y2="15"></line></svg>
+        <div style="display:flex;align-items:center;gap:12px;">
+          <button class="sound-btn" id="soundToggle" onclick="toggleSiteSound()" title="Toggle UI Sound (ON/OFF)" aria-label="Toggle UI Sound">
+            <span class="switch-block"></span>
           </button>
           <a class="nav-cta" href="https://github.com/shiva4040/NovaTask/releases/latest/download/NovaTask.apk">
             Download v1.8.0 APK
@@ -989,8 +1003,8 @@
 
     function toggleSiteSound() {
       siteSoundEnabled = !siteSoundEnabled;
-      document.getElementById("soundIconOn").style.display = siteSoundEnabled ? "block" : "none";
-      document.getElementById("soundIconOff").style.display = siteSoundEnabled ? "none" : "block";
+      const btn = document.getElementById("soundToggle");
+      btn.classList.toggle("off", !siteSoundEnabled);
       if (siteSoundEnabled) playUiClick(780, 0.06);
     }
 
