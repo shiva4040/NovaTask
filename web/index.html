@@ -3,74 +3,1074 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>NovaTask — Download</title>
+  <title>NovaTask — Autonomous Android AI Agent</title>
+  <link rel="icon" type="image/png" href="/assets/icon.png" />
+  <meta name="description" content="NovaTask v1.7.0 — 100% API-driven Android ReAct agent with live Accessibility UI tree, multi-chat history, bilingual voice, and Aurora Orb." />
   <style>
     :root {
       color-scheme: dark;
-      --bg: #090d1f;
-      --card: #121833;
-      --accent: #38bdf8;
+      --bg: #070b19;
+      --bg-elevated: #0d132b;
+      --card: rgba(17, 24, 52, 0.72);
+      --border: rgba(56, 189, 248, 0.22);
+      --cyan: #38bdf8;
+      --indigo: #6366f1;
+      --violet: #a855f7;
+      --green: #22c55e;
       --text: #f8fafc;
       --muted: #94a3b8;
     }
+
     * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html { scroll-behavior: smooth; }
+
     body {
       min-height: 100vh;
+      background-color: var(--bg);
+      background-image:
+        radial-gradient(circle at 15% 10%, rgba(56, 189, 248, 0.14), transparent 38%),
+        radial-gradient(circle at 85% 20%, rgba(168, 85, 247, 0.14), transparent 40%),
+        radial-gradient(rgba(56, 189, 248, 0.12) 1.2px, transparent 1.2px);
+      background-size: 100% 100%, 100% 100%, 24px 24px;
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      line-height: 1.6;
+      overflow-x: hidden;
+    }
+
+    a { color: inherit; text-decoration: none; }
+
+    .container {
+      max-width: 1140px;
+      margin: 0 auto;
+      padding: 0 22px;
+    }
+
+    /* Sticky Native-Style Navbar */
+    .nav-wrap {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      backdrop-filter: blur(18px);
+      background: rgba(7, 11, 25, 0.78);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+    }
+
+    nav {
       display: flex;
       align-items: center;
-      justify-content: center;
-      background: radial-gradient(circle at top, #172047 0%, var(--bg) 70%);
-      color: var(--text);
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      padding: 24px;
+      justify-content: space-between;
+      height: 68px;
+      gap: 16px;
     }
-    .card {
-      max-width: 420px;
-      width: 100%;
-      background: var(--card);
-      border: 1px solid rgba(56, 189, 248, 0.2);
-      border-radius: 24px;
-      padding: 36px 28px;
-      text-align: center;
-      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      font-size: 18px;
     }
-    .badge {
-      display: inline-block;
-      font-size: 12px;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
-      color: var(--accent);
-      margin-bottom: 12px;
+
+    .brand img {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      box-shadow: 0 6px 20px rgba(56, 189, 248, 0.25);
     }
-    h1 { font-size: 32px; margin-bottom: 10px; }
-    p { color: var(--muted); font-size: 14px; line-height: 1.5; margin-bottom: 28px; }
-    .btn {
-      display: block;
-      width: 100%;
-      padding: 14px 20px;
-      border-radius: 14px;
-      background: linear-gradient(135deg, #38bdf8, #6366f1);
-      color: #090d1f;
-      font-weight: 700;
-      font-size: 15px;
-      text-decoration: none;
-    }
-    .sub {
-      display: inline-block;
-      margin-top: 14px;
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 26px;
+      font-size: 14px;
       color: var(--muted);
+    }
+
+    .nav-links a:hover { color: var(--text); }
+
+    .nav-cta {
+      padding: 9px 16px;
+      border-radius: 999px;
+      background: linear-gradient(135deg, var(--cyan), var(--indigo));
+      color: #060a17;
+      font-weight: 700;
+      font-size: 13px;
+      white-space: nowrap;
+      box-shadow: 0 8px 24px rgba(56, 189, 248, 0.28);
+      transition: transform 0.18s ease, box-shadow 0.18s ease;
+    }
+
+    .nav-cta:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 12px 28px rgba(56, 189, 248, 0.4);
+    }
+
+    /* Hero Section */
+    .hero {
+      padding: 64px 0 72px;
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 48px;
+      align-items: center;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.1);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      color: var(--cyan);
+      font-size: 12.5px;
+      font-weight: 600;
+      margin-bottom: 18px;
+    }
+
+    .dot-live {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 10px var(--green);
+    }
+
+    h1 {
+      font-size: clamp(34px, 5vw, 54px);
+      line-height: 1.1;
+      font-weight: 850;
+      letter-spacing: -0.02em;
+      margin-bottom: 18px;
+    }
+
+    .grad-text {
+      background: linear-gradient(135deg, #ffffff 10%, var(--cyan) 55%, var(--violet) 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .hero-sub {
+      color: var(--muted);
+      font-size: 16.5px;
+      max-width: 540px;
+      margin-bottom: 28px;
+    }
+
+    .cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      margin-bottom: 30px;
+    }
+
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 14px 24px;
+      border-radius: 14px;
+      background: linear-gradient(135deg, var(--cyan), var(--indigo));
+      color: #060a17;
+      font-weight: 800;
+      font-size: 15px;
+      box-shadow: 0 14px 36px rgba(56, 189, 248, 0.32);
+      transition: transform 0.18s ease;
+    }
+
+    .btn-primary:hover { transform: translateY(-2px); }
+
+    .btn-secondary {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 14px 22px;
+      border-radius: 14px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: var(--text);
+      font-weight: 600;
+      font-size: 15px;
+      transition: background 0.18s ease;
+    }
+
+    .btn-secondary:hover { background: rgba(255, 255, 255, 0.09); }
+
+    .stats-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 24px;
+      padding-top: 16px;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .stat strong {
+      display: block;
+      font-size: 18px;
+      color: var(--text);
+    }
+
+    .stat span {
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+
+    /* Interactive Native Android Phone Mockup */
+    .phone-stage {
+      display: flex;
+      justify-content: center;
+      position: relative;
+    }
+
+    .phone-glow {
+      position: absolute;
+      width: 320px;
+      height: 320px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(56, 189, 248, 0.25), rgba(168, 85, 247, 0.14), transparent 70%);
+      filter: blur(28px);
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      z-index: 0;
+    }
+
+    .phone {
+      position: relative;
+      z-index: 1;
+      width: 320px;
+      border-radius: 38px;
+      background: #0b1024;
+      border: 2px solid rgba(148, 163, 184, 0.25);
+      box-shadow: 0 32px 80px rgba(0, 0, 0, 0.7), inset 0 0 0 4px #060914;
+      padding: 16px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .phone-notch {
+      width: 92px;
+      height: 18px;
+      border-radius: 999px;
+      background: #050812;
+      margin: 0 auto 4px;
+    }
+
+    .phone-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 2px 4px;
+    }
+
+    .phone-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 800;
+      font-size: 14px;
+      letter-spacing: 0.08em;
+    }
+
+    .phone-badge {
+      font-size: 9px;
+      padding: 2px 6px;
+      border-radius: 4px;
+      border: 1px solid rgba(56, 189, 248, 0.5);
+      color: var(--cyan);
+      font-weight: 700;
+    }
+
+    .phone-chat {
+      background: radial-gradient(rgba(56, 189, 248, 0.08) 1px, transparent 1px), #090d1f;
+      background-size: 16px 16px;
+      border-radius: 20px;
+      padding: 14px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-height: 290px;
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      position: relative;
+    }
+
+    .msg {
+      max-width: 86%;
+      padding: 9px 12px;
+      border-radius: 14px;
       font-size: 12px;
-      text-decoration: none;
+      line-height: 1.45;
+    }
+
+    .msg.user {
+      align-self: flex-end;
+      background: linear-gradient(135deg, rgba(56, 189, 248, 0.24), rgba(99, 102, 241, 0.24));
+      border: 1px solid rgba(56, 189, 248, 0.35);
+    }
+
+    .msg.bot {
+      align-self: flex-start;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .step-tag {
+      display: inline-block;
+      font-size: 9px;
+      font-weight: 700;
+      color: var(--cyan);
+      margin-bottom: 3px;
+      letter-spacing: 0.05em;
+    }
+
+    /* Animated Aurora Fog Orb inside Phone */
+    .aurora-orb {
+      position: absolute;
+      right: 12px;
+      top: 12px;
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      background:
+        radial-gradient(circle at 30% 30%, rgba(56, 189, 248, 0.85), transparent 60%),
+        radial-gradient(circle at 70% 65%, rgba(168, 85, 247, 0.8), transparent 60%),
+        radial-gradient(circle at 50% 50%, rgba(99, 102, 241, 0.6), transparent 70%);
+      filter: blur(2px);
+      animation: orbFloat 4.5s ease-in-out infinite;
+    }
+
+    @keyframes orbFloat {
+      0%, 100% { transform: translateY(0) scale(1); opacity: 0.88; }
+      50% { transform: translateY(-4px) scale(1.08); opacity: 1; }
+    }
+
+    .chips-preview {
+      display: flex;
+      gap: 6px;
+      overflow: hidden;
+      margin-top: auto;
+    }
+
+    .chip-mini {
+      font-size: 10px;
+      padding: 4px 9px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    .phone-input {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 8px 6px 12px;
+      border-radius: 999px;
+      background: #11172e;
+      border: 1px solid rgba(56, 189, 248, 0.55);
+      box-shadow: 0 8px 24px rgba(56, 189, 248, 0.22);
+    }
+
+    .phone-input span {
+      flex: 1;
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+
+    .icon-btn {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      border: none;
+      display: grid;
+      place-items: center;
+      font-size: 12px;
+      cursor: pointer;
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--cyan);
+      transition: transform 0.15s ease;
+    }
+
+    .icon-btn:hover { transform: scale(1.08); }
+
+    .icon-btn.send {
+      background: var(--cyan);
+      color: #060a17;
+      font-weight: 800;
+    }
+
+    .input-glow-bar {
+      height: 3px;
+      margin: 0 28px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, transparent, var(--cyan), var(--violet), transparent);
+      opacity: 0.85;
+    }
+
+    /* Sections */
+    section { padding: 56px 0; }
+
+    .section-head {
+      text-align: center;
+      max-width: 660px;
+      margin: 0 auto 40px;
+    }
+
+    .section-head .eyebrow {
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--cyan);
+      margin-bottom: 8px;
+    }
+
+    .section-head h2 {
+      font-size: clamp(26px, 3.6vw, 36px);
+      font-weight: 800;
+      margin-bottom: 10px;
+    }
+
+    .section-head p { color: var(--muted); font-size: 15px; }
+
+    /* Features Grid */
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 20px;
+    }
+
+    .card {
+      background: var(--card);
+      backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 22px;
+      padding: 24px;
+      transition: transform 0.2s ease, border-color 0.2s ease;
+    }
+
+    .card:hover {
+      transform: translateY(-4px);
+      border-color: rgba(56, 189, 248, 0.35);
+    }
+
+    /* Scroll Reveal Animations */
+    .reveal {
+      opacity: 0;
+      transform: translateY(22px);
+      transition: opacity 0.6s cubic-bezier(0.22, 1, 0.36, 1), transform 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .reveal.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* Interactive Tabbed Guides */
+    .guide-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 10px;
+      margin-bottom: 28px;
+    }
+    .guide-tab {
+      padding: 10px 20px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      color: var(--muted);
+      font-weight: 700;
+      font-size: 13.5px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    .guide-tab.active {
+      background: linear-gradient(135deg, rgba(56, 189, 248, 0.22), rgba(99, 102, 241, 0.25));
+      border-color: var(--cyan);
+      color: var(--text);
+      box-shadow: 0 8px 24px rgba(56, 189, 248, 0.18);
+    }
+    .guide-panel {
+      display: none;
+      animation: fadeSlide 0.3s ease;
+    }
+    .guide-panel.active { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+    @keyframes fadeSlide {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .step-card {
+      background: var(--card);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 18px;
+      padding: 20px;
+      display: flex;
+      gap: 14px;
+      align-items: flex-start;
+    }
+    .step-num {
+      width: 30px;
+      height: 30px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, var(--cyan), var(--indigo));
+      color: #060a17;
+      font-weight: 800;
+      font-size: 13px;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+    .step-card h4 { font-size: 15.5px; margin-bottom: 5px; }
+    .step-card p { font-size: 13.5px; color: var(--muted); }
+    .arch-img {
+      width: 100%;
+      border-radius: 22px;
+      border: 1px solid rgba(56, 189, 248, 0.22);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+      margin-top: 28px;
+    }
+    .sound-btn {
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: var(--text);
+      border-radius: 999px;
+      padding: 7px 12px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    @media (max-width: 900px) {
+      .guide-panel.active { grid-template-columns: 1fr; }
+    }
+
+    .card-icon {
+      width: 42px;
+      height: 42px;
+      border-radius: 12px;
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid rgba(56, 189, 248, 0.25);
+      display: grid;
+      place-items: center;
+      font-size: 20px;
+      margin-bottom: 14px;
+    }
+
+    .card h3 { font-size: 17px; margin-bottom: 8px; }
+    .card p { color: var(--muted); font-size: 14px; }
+
+    /* Providers Strip */
+    .providers {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 12px;
+      margin-top: 26px;
+    }
+
+    .provider-pill {
+      padding: 8px 16px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    /* About Section */
+    .about-box {
+      background: linear-gradient(145deg, rgba(17, 24, 52, 0.86), rgba(11, 16, 36, 0.92));
+      border: 1px solid var(--border);
+      border-radius: 28px;
+      padding: 40px;
+      display: grid;
+      grid-template-columns: 1.2fr 0.8fr;
+      gap: 32px;
+      align-items: center;
+    }
+
+    .about-box h2 { font-size: 28px; margin-bottom: 12px; }
+    .about-box p { color: var(--muted); font-size: 15px; margin-bottom: 14px; }
+
+    .about-list {
+      list-style: none;
+      display: grid;
+      gap: 10px;
+    }
+
+    .about-list li {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 14px;
+      color: var(--text);
+    }
+
+    .about-list li::before {
+      content: "✓";
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: rgba(34, 197, 94, 0.16);
+      color: var(--green);
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 12px;
+      flex-shrink: 0;
+    }
+
+    .about-card-right {
+      background: rgba(7, 11, 25, 0.7);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 20px;
+      padding: 24px;
+      text-align: center;
+    }
+
+    .about-card-right img {
+      width: 72px;
+      height: 72px;
+      border-radius: 18px;
+      margin-bottom: 12px;
+      box-shadow: 0 12px 32px rgba(56, 189, 248, 0.25);
+    }
+
+    /* Footer */
+    footer {
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      padding: 28px 0 40px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .footer-inner {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .footer-links {
+      display: flex;
+      gap: 20px;
+    }
+
+    .footer-links a:hover { color: var(--cyan); }
+
+    @media (max-width: 900px) {
+      .hero, .about-box { grid-template-columns: 1fr; text-align: center; }
+      .hero-sub { margin-left: auto; margin-right: auto; }
+      .cta-row, .stats-row { justify-content: center; }
+      .grid-3 { grid-template-columns: 1fr; }
+      .nav-links { display: none; }
+      .about-list li { justify-content: center; }
     }
   </style>
 </head>
 <body>
-  <main class="card">
-    <div class="badge">Android ReAct Agent</div>
-    <h1>NovaTask</h1>
-    <p>Minimal API-powered Android automation with live ReAct vision, bilingual voice, and auto-saved workflows.</p>
-    <a class="btn" href="https://github.com/shiva4040/NovaTask/releases/latest/download/NovaTask.apk">Download NovaTask APK</a>
-    <a class="sub" href="https://github.com/shiva4040/NovaTask/releases">View all releases on GitHub</a>
+  <div class="nav-wrap">
+    <div class="container">
+      <nav>
+        <a class="brand" href="#">
+          <img src="/assets/icon.png" alt="NovaTask Logo" />
+          <span>NOVATASK</span>
+        </a>
+        <div class="nav-links">
+          <a href="#features">Features</a>
+          <a href="#guides">Guides</a>
+          <a href="#providers">AI Providers</a>
+          <a href="#about">About</a>
+          <a href="https://github.com/shiva4040/NovaTask/releases" target="_blank" rel="noopener">Releases</a>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px;">
+          <button class="sound-btn" id="soundToggle" onclick="toggleSiteSound()" title="Toggle UI Click Sounds">🔊 Sound: ON</button>
+          <a class="nav-cta" href="https://github.com/shiva4040/NovaTask/releases/latest/download/NovaTask.apk">
+            Download v1.7.0 APK
+          </a>
+        </div>
+      </nav>
+    </div>
+  </div>
+
+  <main class="container">
+    <!-- Hero -->
+    <section class="hero">
+      <div>
+        <div class="pill">
+          <span class="dot-live"></span>
+          NovaTask v1.7.0 • Android ReAct Agent
+        </div>
+        <h1>
+          Your Phone, Driven by <span class="grad-text">Pure Intelligence.</span>
+        </h1>
+        <p class="hero-sub">
+          A sleek, API-powered Android automation assistant that reads live UI bounds, speaks natural Hindi &amp; English, saves verified workflows, and floats as an Aurora fog orb.
+        </p>
+        <div class="cta-row">
+          <a class="btn-primary" href="https://github.com/shiva4040/NovaTask/releases/latest/download/NovaTask.apk">
+            ⬇ Download NovaTask APK (v1.7.0)
+          </a>
+          <a class="btn-secondary" href="https://github.com/shiva4040/NovaTask" target="_blank" rel="noopener">
+            GitHub Repository →
+          </a>
+        </div>
+        <div class="stats-row">
+          <div class="stat">
+            <strong>Zero Hardcoding</strong>
+            <span>Live Accessibility UI Tree</span>
+          </div>
+          <div class="stat">
+            <strong>Multi-Chat</strong>
+            <span>Sessions &amp; Dynamic Plugins</span>
+          </div>
+          <div class="stat">
+            <strong>5 AI Providers</strong>
+            <span>Gemini, Groq, OpenAI, Claude &amp; Custom</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Native App Phone Preview -->
+      <div class="phone-stage">
+        <div class="phone-glow"></div>
+        <div class="phone">
+          <div class="phone-notch"></div>
+          <div class="phone-header">
+            <div class="phone-title">
+              <span>☰</span>
+              <span>NOVATASK</span>
+              <span class="phone-badge">AGENT</span>
+            </div>
+            <span style="color: var(--cyan); font-weight: 800; font-size: 18px;">+</span>
+          </div>
+
+          <div class="phone-chat">
+            <div class="aurora-orb" title="Aurora Floating Orb"></div>
+
+            <div class="msg user">
+              Calculate 45 × 27 on Calculator
+            </div>
+            <div class="msg bot">
+              <div class="step-tag">STEP 1</div>
+              Opening Calculator from app drawer...
+            </div>
+            <div class="msg bot">
+              <div class="step-tag">DONE</div>
+              Result is 1,215. Workflow verified &amp; saved.
+            </div>
+
+            <div class="chips-preview">
+              <span class="chip-mini">Open YouTube</span>
+              <span class="chip-mini">45 × 27</span>
+              <span class="chip-mini">Wi-Fi Settings</span>
+            </div>
+          </div>
+
+          <div class="phone-input">
+            <span>Ask NovaTask anything</span>
+            <button class="icon-btn" id="demoMuteBtn" style="display:none;" title="Mute Voice" onclick="toggleDemoMute()">🔇</button>
+            <button class="icon-btn" id="demoVoiceBtn" title="Toggle Voice Mode" onclick="toggleDemoVoice()">🎙</button>
+            <button class="icon-btn send" title="Send">➤</button>
+          </div>
+          <div class="input-glow-bar" id="demoGlow" style="opacity:0.25;"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Features -->
+    <section id="features">
+      <div class="section-head">
+        <div class="eyebrow">Capabilities</div>
+        <h2>Built Like a Native Flagship Assistant</h2>
+        <p>Every interaction is crafted for speed, accuracy, and minimal clutter — with real-time vision and voice.</p>
+      </div>
+
+      <div class="grid-3">
+        <div class="card">
+          <div class="card-icon">🎯</div>
+          <h3>Live UI Tree Grounding</h3>
+          <p>Reads real Android Accessibility node bounds dynamically — zero hardcoded coordinates, atomic single-digit taps, and automatic verification.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon">💬</div>
+          <h3>Multi-Chat &amp; Plugins</h3>
+          <p>ChatGPT-style session history drawer, instant <strong>+ New Chat</strong>, 1-tap recent prompt chips, and live plugin toggles for Vision &amp; Voice.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon">🎙️</div>
+          <h3>Smart Voice &amp; Mute</h3>
+          <p>Natural neural TTS in Hindi and English. The Mute button appears dynamically only when voice mode is active, paired with an ambient input glow.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon">✨</div>
+          <h3>Aurora Floating Orb</h3>
+          <p>Multi-layer radial fog orb floats cleanly above apps, auto-hides during screenshot capture so vision remains 100% unobstructed.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon">⚡</div>
+          <h3>Verified Concise Workflows</h3>
+          <p>Automatically consolidates and verifies completed tasks before saving — rejecting redundant waits or noisy runs.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon">🔄</div>
+          <h3>GitHub In-App Auto-Update</h3>
+          <p>Detects new GitHub releases automatically with release notes preview and one-tap APK download &amp; install.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Complete Guides: Installation, User Guide & API Setup -->
+    <section id="guides" class="reveal">
+      <div class="section-head">
+        <div class="eyebrow">Documentation &amp; Setup</div>
+        <h2>Complete NovaTask Guides</h2>
+        <p>Everything you need to install NovaTask, configure your API keys, and automate your phone effortlessly.</p>
+      </div>
+
+      <div class="guide-tabs">
+        <button class="guide-tab active" onclick="switchGuide('install', this)">1. Installation Guide</button>
+        <button class="guide-tab" onclick="switchGuide('user', this)">2. User Guide</button>
+        <button class="guide-tab" onclick="switchGuide('api', this)">3. API Setup Guide</button>
+      </div>
+
+      <div id="guide-install" class="guide-panel active">
+        <div class="step-card">
+          <div class="step-num">1</div>
+          <div>
+            <h4>Download &amp; Install APK</h4>
+            <p>Tap <strong>Download NovaTask APK (v1.7.0)</strong>, open the downloaded file, and allow "Install unknown apps" for your browser if prompted.</p>
+          </div>
+        </div>
+        <div class="step-card">
+          <div class="step-num">2</div>
+          <div>
+            <h4>Enable Accessibility Service</h4>
+            <p>Open <strong>Settings → Accessibility → Installed Services → NovaTask</strong> and turn it ON so NovaTask can read live UI bounds and perform taps/swipes.</p>
+          </div>
+        </div>
+        <div class="step-card">
+          <div class="step-num">3</div>
+          <div>
+            <h4>Allow Floating Aurora Orb</h4>
+            <p>Grant <strong>Display over other apps</strong> when prompted so the Aurora fog orb stays accessible for instant voice/text triggers anywhere.</p>
+          </div>
+        </div>
+        <div class="step-card">
+          <div class="step-num">4</div>
+          <div>
+            <h4>Enable Auto-Updates</h4>
+            <p>Allow app install permissions for NovaTask so future GitHub releases download and update smoothly in one tap.</p>
+          </div>
+        </div>
+      </div>
+
+      <div id="guide-user" class="guide-panel">
+        <div class="step-card">
+          <div class="step-num">1</div>
+          <div>
+            <h4>Multi-Chat &amp; History Drawer</h4>
+            <p>Tap the top-left <strong>☰ Menu</strong> to switch between saved chats, delete old sessions, or tap <strong>+ New Chat</strong> for a fresh conversation.</p>
+          </div>
+        </div>
+        <div class="step-card">
+          <div class="step-num">2</div>
+          <div>
+            <h4>Voice Chat &amp; Smart Mute</h4>
+            <p>Tap the <strong>Mic</strong> button to speak in Hindi or English. The <strong>Mute</strong> button appears dynamically during active voice mode, with an ambient glow under the input box.</p>
+          </div>
+        </div>
+        <div class="step-card">
+          <div class="step-num">3</div>
+          <div>
+            <h4>1-Tap Recent History Chips</h4>
+            <p>Your last 3 unique prompts appear right above the input bar for instant 1-tap reuse without retyping.</p>
+          </div>
+        </div>
+        <div class="step-card">
+          <div class="step-num">4</div>
+          <div>
+            <h4>Verified Workflows Tab</h4>
+            <p>Completed tasks are automatically verified and condensed into clean, redundant-free workflows you can replay anytime.</p>
+          </div>
+        </div>
+      </div>
+
+      <div id="guide-api" class="guide-panel">
+        <div class="step-card">
+          <div class="step-num">1</div>
+          <div>
+            <h4>Choose Your AI Provider</h4>
+            <p>Open the <strong>Settings</strong> tab and pick <strong>Gemini, Groq, OpenAI, Anthropic, or Custom</strong>. Base URL and default model auto-fill automatically.</p>
+          </div>
+        </div>
+        <div class="step-card">
+          <div class="step-num">2</div>
+          <div>
+            <h4>Paste API Key &amp; Save</h4>
+            <p>Enter your API key, tap <strong>Save Settings</strong>, and tap <strong>Test API</strong> to confirm a live connection.</p>
+          </div>
+        </div>
+        <div class="step-card">
+          <div class="step-num">3</div>
+          <div>
+            <h4>Toggle Vision Screen Context</h4>
+            <p>Enable <strong>Vision Screen Context</strong> in the drawer or Settings to combine live Accessibility bounds with clean screenshots (orb auto-hides during capture).</p>
+          </div>
+        </div>
+        <div class="step-card">
+          <div class="step-num">4</div>
+          <div>
+            <h4>Optional FastAPI Backend</h4>
+            <p>Prefer self-hosting? Switch off Direct Mode and point NovaTask to your own FastAPI server URL from the repository's <code>backend/</code> folder.</p>
+          </div>
+        </div>
+      </div>
+
+      <img class="arch-img" src="/assets/architecture.png" alt="NovaTask End-to-End Architecture Diagram" />
+    </section>
+
+    <!-- AI Providers -->
+    <section id="providers">
+      <div class="section-head">
+        <div class="eyebrow">100% API-Driven</div>
+        <h2>Bring Your Own AI Key</h2>
+        <p>Switch seamlessly between leading cloud models or your own OpenAI-compatible endpoint directly in Settings.</p>
+        <div class="providers">
+          <span class="provider-pill">Google Gemini</span>
+          <span class="provider-pill">Groq</span>
+          <span class="provider-pill">OpenAI</span>
+          <span class="provider-pill">Anthropic Claude</span>
+          <span class="provider-pill">Custom Base URL</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- About -->
+    <section id="about">
+      <div class="about-box">
+        <div>
+          <div class="eyebrow" style="color: var(--cyan); font-size: 12px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; margin-bottom: 8px;">About NovaTask</div>
+          <h2>Designed for Real-World Android Automation</h2>
+          <p>
+            NovaTask is an open-source, Kotlin &amp; Jetpack Compose Android agent built to execute multi-step tasks directly on your device using live Accessibility UI trees and multimodal vision.
+          </p>
+          <ul class="about-list">
+            <li>No hardcoded screen coordinates or brittle scripts</li>
+            <li>Bilingual Hindi &amp; English conversational responses</li>
+            <li>Clean 3-tab native interface: Chat, Workflows, Settings</li>
+            <li>Direct GitHub Releases &amp; automatic APK updates</li>
+          </ul>
+        </div>
+        <div class="about-card-right">
+          <img src="/assets/icon.png" alt="NovaTask App Icon" />
+          <h3 style="margin-bottom: 6px;">NovaTask v1.7.0</h3>
+          <p style="font-size: 13px; color: var(--muted); margin-bottom: 18px;">
+            Android 8.0+ • Signed Debug APK • Open Source
+          </p>
+          <a class="btn-primary" style="width: 100%; justify-content: center;" href="https://github.com/shiva4040/NovaTask/releases/latest/download/NovaTask.apk">
+            Download APK
+          </a>
+        </div>
+      </div>
+    </section>
   </main>
+
+  <footer>
+    <div class="container footer-inner">
+      <div>© 2026 NovaTask • Built with Kotlin, Jetpack Compose &amp; FastAPI</div>
+      <div class="footer-links">
+        <a href="https://github.com/shiva4040/NovaTask" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/shiva4040/NovaTask/releases/tag/v1.7.0" target="_blank" rel="noopener">v1.7.0 Release</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    let siteSoundEnabled = true;
+    let audioCtx = null;
+
+    function getAudioCtx() {
+      if (!audioCtx && (window.AudioContext || window.webkitAudioContext)) {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        audioCtx = new Ctx();
+      }
+      if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
+      return audioCtx;
+    }
+
+    function playUiClick(freq = 640, duration = 0.045) {
+      if (!siteSoundEnabled) return;
+      const ctx = getAudioCtx();
+      if (!ctx) return;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq, ctx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.35, ctx.currentTime + duration);
+      gain.gain.setValueAtTime(0.08, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + duration);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + duration);
+    }
+
+    function toggleSiteSound() {
+      siteSoundEnabled = !siteSoundEnabled;
+      document.getElementById("soundToggle").textContent = siteSoundEnabled ? "🔊 Sound: ON" : "🔇 Sound: OFF";
+      if (siteSoundEnabled) playUiClick(780, 0.06);
+    }
+
+    function switchGuide(id, btn) {
+      playUiClick(720, 0.05);
+      document.querySelectorAll(".guide-tab").forEach(t => t.classList.remove("active"));
+      document.querySelectorAll(".guide-panel").forEach(p => p.classList.remove("active"));
+      btn.classList.add("active");
+      document.getElementById("guide-" + id).classList.add("active");
+    }
+
+    document.querySelectorAll("a, button").forEach(el => {
+      el.addEventListener("click", () => playUiClick(580, 0.04));
+    });
+
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach(entry => {
+        if (entry.isIntersecting) entry.target.classList.add("visible");
+      });
+    }, { threshold: 0.12 });
+    document.querySelectorAll("section, .card").forEach(el => {
+      el.classList.add("reveal");
+      observer.observe(el);
+    });
+
+    let demoVoiceActive = false;
+    let demoMuted = false;
+
+    function toggleDemoVoice() {
+      playUiClick(820, 0.06);
+      demoVoiceActive = !demoVoiceActive;
+      const muteBtn = document.getElementById("demoMuteBtn");
+      const voiceBtn = document.getElementById("demoVoiceBtn");
+      const glow = document.getElementById("demoGlow");
+      muteBtn.style.display = demoVoiceActive ? "grid" : "none";
+      voiceBtn.style.background = demoVoiceActive ? "#ef4444" : "rgba(255,255,255,0.08)";
+      voiceBtn.style.color = demoVoiceActive ? "#ffffff" : "#38bdf8";
+      glow.style.opacity = demoVoiceActive ? "0.95" : "0.25";
+    }
+
+    function toggleDemoMute() {
+      playUiClick(520, 0.05);
+      demoMuted = !demoMuted;
+      const muteBtn = document.getElementById("demoMuteBtn");
+      muteBtn.style.background = demoMuted ? "rgba(239,68,68,0.28)" : "rgba(255,255,255,0.08)";
+    }
+  </script>
 </body>
 </html>
