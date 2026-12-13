@@ -28,6 +28,7 @@ import com.novatask.api.ui.screens.HomeScreen
 import com.novatask.api.ui.screens.PlannerScreen
 import com.novatask.api.ui.screens.SettingsScreen
 import com.novatask.api.ui.theme.NovaTaskTheme
+import com.novatask.api.update.AutoUpdatePromptDialog
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -35,6 +36,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             NovaTaskTheme {
                 NovaTaskApp()
+                AutoUpdatePromptDialog()
             }
         }
     }

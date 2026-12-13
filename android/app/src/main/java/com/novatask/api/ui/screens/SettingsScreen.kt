@@ -14,6 +14,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.novatask.api.data.AppSettings
 import com.novatask.api.ui.NovaUiState
+import com.novatask.api.update.GitHubAutoUpdater
+import kotlinx.coroutines.launch
 
 @Composable
 fun SettingsScreen(
@@ -166,6 +168,94 @@ fun SettingsScreen(
             modifier = Modifier.fillMaxWidth()
         ) {
             Text("Enable Accessibility (Required for Live Actions)")
+        }
+
+        HorizontalDivider()
+
+        val scope = rememberCoroutineScope()
+        val installedVer = remember { GitHubAutoUpdater.getInstalledVersionName(context) }
+        var updateStatus by remember { mutableStateOf("Checking for updates...") }
+        var latestApkUrl by remember { mutableStateOf(GitHubAutoUpdater.DEFAULT_APK_URL) }
+        var downloadProgress by remember { mutableStateOf<Float?>(null) }
+        var downloadedApk by remember { mutableStateOf<java.io.File?>(null) }
+
+        LaunchedEffect(Unit) {
+            val res = GitHubAutoUpdater.checkLatestRelease(installedVer).getOrNull()
+            if (res != null) {
+                latestApkUrl = res.apkUrl
+                updateStatus = if (res.isNewer) {
+                    "Update available: ${res.tagName} (Installed: v$installedVer)"
+                } else {
+                    "Up to date (v$installedVer)"
+                }
+            } else {
+                updateStatus = "Installed: v$installedVer"
+            }
+        }
+
+        Text("App Version & Auto-Update (v$installedVer)", style = MaterialTheme.typography.labelLarge)
+        Text(updateStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+        if (downloadProgress != null) {
+            LinearProgressIndicator(progress = { downloadProgress ?: 0f }, modifier = Modifier.fillMaxWidth())
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedButton(
+                onClick = {
+                    scope.launch {
+                        updateStatus = "Checking GitHub..."
+                        val res = GitHubAutoUpdater.checkLatestRelease(installedVer)
+                        res.fold(
+                            onSuccess = { info ->
+                                latestApkUrl = info.apkUrl
+                                updateStatus = if (info.isNewer) "Update available: ${info.tagName}" else "Up to date (v$installedVer)"
+                            },
+                            onFailure = { updateStatus = "Check failed (offline)" }
+                        )
+                    }
+                },
+                modifier = Modifier.weight(1f)
+            ) {
+                Text("Check Update")
+            }
+            if (downloadedApk?.exists() == true && downloadProgress == null) {
+                Button(
+                    onClick = {
+                        GitHubAutoUpdater.installApk(context, downloadedApk!!)
+                            .onFailure { updateStatus = it.message ?: "Install failed" }
+                    },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Install APK")
+                }
+            } else {
+                Button(
+                    enabled = downloadProgress == null,
+                    onClick = {
+                        scope.launch {
+                            downloadProgress = 0.01f
+                            updateStatus = "Downloading NovaTask.apk..."
+                            val dl = GitHubAutoUpdater.downloadApk(context, latestApkUrl) { p ->
+                                downloadProgress = p
+                            }
+                            downloadProgress = null
+                            dl.fold(
+                                onSuccess = { f ->
+                                    downloadedApk = f
+                                    updateStatus = "Downloaded! Launching installer..."
+                                    GitHubAutoUpdater.installApk(context, f)
+                                        .onFailure { updateStatus = it.message ?: "Install failed" }
+                                },
+                                onFailure = { err ->
+                                    updateStatus = "Download failed: ${err.message}"
+                                }
+                            )
+                        }
+                    },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(if (downloadProgress != null) "Downloading..." else "Download & Update")
+                }
+            }
         }
     }
 }
