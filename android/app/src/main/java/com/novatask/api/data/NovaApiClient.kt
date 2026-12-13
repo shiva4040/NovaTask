@@ -148,7 +148,8 @@ class NovaApiClient {
         uiTree: String,
         nodes: List<ScreenNode>,
         history: List<ReActTurn>,
-        screenshotBase64: String? = null
+        screenshotBase64: String? = null,
+        planText: String = ""
     ): Result<ReActTurn> = withContext(Dispatchers.IO) {
         runCatching {
             val nodesArr = JSONArray()
@@ -171,7 +172,7 @@ class NovaApiClient {
                 )
             }
             val histArr = JSONArray()
-            history.takeLast(15).forEach { h ->
+            history.takeLast(25).forEach { h ->
                 histArr.put(
                     JSONObject().apply {
                         put("step", h.step)
@@ -188,7 +189,7 @@ class NovaApiClient {
                 put("step_number", stepNumber)
                 put("max_steps", maxSteps)
                 put("current_package", currentPackage)
-                put("ui_tree", uiTree.take(6000))
+                put("ui_tree", uiTree.take(8000))
                 put("screen_nodes", nodesArr)
                 put("history", histArr)
                 if (!screenshotBase64.isNullOrBlank()) {
@@ -208,17 +209,17 @@ class NovaApiClient {
             if (settings.directMode || settings.backendUrl.isBlank()) {
                 if (settings.aiProvider == "gemini" && settings.geminiApiKey.isNotBlank()) {
                     return@runCatching reActDirectlyWithGemini(
-                        settings, goal, stepNumber, currentPackage, uiTree, nodesArr, histArr, screenshotBase64
+                        settings, goal, stepNumber, currentPackage, uiTree, nodesArr, histArr, screenshotBase64, planText
                     )
                 }
                 if (settings.aiProvider == "anthropic" && settings.openAiApiKey.isNotBlank()) {
                     return@runCatching reActDirectlyWithAnthropic(
-                        settings, goal, stepNumber, currentPackage, uiTree, histArr, screenshotBase64
+                        settings, goal, stepNumber, currentPackage, uiTree, histArr, screenshotBase64, planText
                     )
                 }
                 if (settings.aiProvider != "gemini" && settings.openAiApiKey.isNotBlank()) {
                     return@runCatching reActDirectlyWithOpenAiCompatible(
-                        settings, goal, stepNumber, currentPackage, uiTree, histArr, screenshotBase64
+                        settings, goal, stepNumber, currentPackage, uiTree, histArr, screenshotBase64, planText
                     )
                 }
                 error("Add your API Key in Settings to run NovaTask directly on your phone.")
@@ -232,7 +233,7 @@ class NovaApiClient {
 
             if (settings.directGeminiFallback && settings.geminiApiKey.isNotBlank()) {
                 return@runCatching reActDirectlyWithGemini(
-                    settings, goal, stepNumber, currentPackage, uiTree, nodesArr, histArr, screenshotBase64
+                    settings, goal, stepNumber, currentPackage, uiTree, nodesArr, histArr, screenshotBase64, planText
                 )
             }
             throw backendRes.exceptionOrNull() ?: IllegalStateException("ReAct API call failed")
@@ -268,27 +269,82 @@ Request: $prompt"""
         )
     }
 
+    suspend fun generateSubGoalPlan(settings: AppSettings, goal: String): String = withContext(Dispatchers.IO) {
+        runCatching {
+            val planPrompt = """Break this Android user goal into a short numbered sub-goal checklist (max 6 phases). If it is a simple single-question chat or 1-step command, return {"plan":""}.
+Return ONLY JSON: {"plan":"1. ... 2. ..."}
+Goal: $goal"""
+            val raw = callConfiguredAiText(settings, planPrompt)
+            extractJsonObject(raw).optString("plan", "").trim()
+        }.getOrDefault("")
+    }
+
+    private fun callConfiguredAiText(settings: AppSettings, prompt: String): String {
+        return when {
+            settings.aiProvider == "gemini" && settings.geminiApiKey.isNotBlank() ->
+                callGeminiJson(settings.geminiApiKey, settings.geminiModel, prompt, null)
+            settings.aiProvider == "anthropic" && settings.openAiApiKey.isNotBlank() -> {
+                val url = URL("${settings.openAiBaseUrl.trimEnd('/')}/messages")
+                val payload = JSONObject()
+                    .put("model", settings.openAiModel)
+                    .put("max_tokens", 1024)
+                    .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", prompt)))
+                val conn = (url.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"; connectTimeout = 15000; readTimeout = 30000; doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                    setRequestProperty("x-api-key", settings.openAiApiKey)
+                    setRequestProperty("anthropic-version", "2023-06-01")
+                }
+                OutputStreamWriter(conn.outputStream).use { it.write(payload.toString()) }
+                val resp = (if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream).bufferedReader().readText()
+                conn.disconnect()
+                JSONObject(resp).getJSONArray("content").getJSONObject(0).optString("text", "{}")
+            }
+            settings.openAiApiKey.isNotBlank() -> {
+                val url = URL("${settings.openAiBaseUrl.trimEnd('/')}/chat/completions")
+                val payload = JSONObject()
+                    .put("model", settings.openAiModel)
+                    .put("temperature", 0.1)
+                    .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", prompt)))
+                val conn = (url.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"; connectTimeout = 15000; readTimeout = 30000; doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                    setRequestProperty("Authorization", "Bearer ${settings.openAiApiKey}")
+                }
+                OutputStreamWriter(conn.outputStream).use { it.write(payload.toString()) }
+                val resp = (if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream).bufferedReader().readText()
+                conn.disconnect()
+                JSONObject(resp).getJSONArray("choices").getJSONObject(0).getJSONObject("message").optString("content", "{}")
+            }
+            else -> "{}"
+        }
+    }
+
     private fun buildReActPrompt(
         goal: String,
         stepNumber: Int,
         currentPackage: String,
         uiTree: String,
-        histArr: JSONArray
-    ): String = """You are NovaTask, an autonomous Android agent & helpful assistant.
+        histArr: JSONArray,
+        planText: String = ""
+    ): String {
+        val planSection = if (planText.isNotBlank()) "\nSubGoalPlan: $planText" else ""
+        return """You are NovaTask, an advanced autonomous Android agent & helpful assistant.
 Rules:
 1. Only set "action":"done", "done":true on Step 1 if the user's request is purely a conversational question that needs ZERO phone/app interaction.
-2. For phone/app tasks (including complex multi-step flows), pick the MOST DIRECT, MINIMAL single next atomic action (use open_app directly instead of HOME/drawer when opening an app). If open_app says not matched, ALWAYS go home, swipe up to open the App Drawer, and look for / tap the app icon — NEVER say an app is not installed without checking the App Drawer first.
-3. NEVER set "done":true prematurely after only opening an app, navigating, or searching! For multi-part or counted goals (e.g. "Find 5 posts over 10,000 likes and create a new collection"), track exact progress in "thought" (e.g. "Saved 2/5 qualifying posts; need 3 more before creating collection") and complete EVERY sub-goal and Save/Confirm button before setting "done":true.
+2. To open ANY app, ALWAYS go "home", then "swipe" direction "up" to open the App Drawer, and "tap" the app icon (swipe left/right/up if needed to find it). NEVER use "open_app" or guess package names — always navigate via Home and App Drawer like a human.
+3. NEVER set "done":true prematurely after only opening an app, navigating, or searching! For multi-part or counted goals (e.g. "Find 5 posts over 10,000 likes and create a new collection"), track exact progress in "thought" (e.g. "[2/5 saved] Checking next post likes") and complete EVERY sub-goal and Save/Confirm button before setting "done":true.
 4. NEVER repeat an action from History that already failed or left the screen unchanged — pick an alternative node, scroll, or back.
-5. Keep "thought" concise and clear. When truly finished, set "done":true and write a clear, accurate "summary" based ONLY on what is visibly confirmed on the final screen (matching the user's language).
+5. Keep "thought" concise with current progress. When truly finished, set "done":true and write a clear, accurate "summary" based ONLY on what is visibly confirmed on the final screen (matching the user's language).
 Return ONLY valid JSON:
 {"thought":"...","action":"tap|long_press|input_text|swipe|open_app|open_url|open_settings|back|home|recents|notifications|quick_settings|wait|notify|done","node_index":-1,"target":"...","x":0,"y":0,"text":"...","direction":"up|down|left|right","done":false,"summary":"..."}
-Goal: $goal
+Goal: $goal$planSection
 Package: $currentPackage
 Step: $stepNumber
 History: $histArr
 UI_Tree:
-${uiTree.take(6000)}"""
+${uiTree.take(8000)}"""
+    }
 
     private fun reActDirectlyWithGemini(
         settings: AppSettings,
@@ -298,9 +354,10 @@ ${uiTree.take(6000)}"""
         uiTree: String,
         nodesArr: JSONArray,
         histArr: JSONArray,
-        screenshotBase64: String?
+        screenshotBase64: String?,
+        planText: String = ""
     ): ReActTurn {
-        val prompt = buildReActPrompt(goal, stepNumber, currentPackage, uiTree, histArr)
+        val prompt = buildReActPrompt(goal, stepNumber, currentPackage, uiTree, histArr, planText)
         val raw = callGeminiJson(settings.geminiApiKey, settings.geminiModel, prompt, screenshotBase64)
         val obj = extractJsonObject(raw)
         return parseReActTurn(stepNumber, obj, "direct-gemini:${settings.geminiModel}")
@@ -313,9 +370,10 @@ ${uiTree.take(6000)}"""
         currentPackage: String,
         uiTree: String,
         histArr: JSONArray,
-        screenshotBase64: String?
+        screenshotBase64: String?,
+        planText: String = ""
     ): ReActTurn {
-        val prompt = buildReActPrompt(goal, stepNumber, currentPackage, uiTree, histArr)
+        val prompt = buildReActPrompt(goal, stepNumber, currentPackage, uiTree, histArr, planText)
         val base = settings.openAiBaseUrl.trimEnd('/')
         val url = URL("$base/chat/completions")
         val contentArr = JSONArray().put(JSONObject().put("type", "text").put("text", prompt))
@@ -359,9 +417,10 @@ ${uiTree.take(6000)}"""
         currentPackage: String,
         uiTree: String,
         histArr: JSONArray,
-        screenshotBase64: String?
+        screenshotBase64: String?,
+        planText: String = ""
     ): ReActTurn {
-        val prompt = buildReActPrompt(goal, stepNumber, currentPackage, uiTree, histArr)
+        val prompt = buildReActPrompt(goal, stepNumber, currentPackage, uiTree, histArr, planText)
         val contentArr = JSONArray().put(JSONObject().put("type", "text").put("text", prompt))
         if (!screenshotBase64.isNullOrBlank()) {
             contentArr.put(
@@ -378,7 +437,7 @@ ${uiTree.take(6000)}"""
         }
         val payload = JSONObject()
             .put("model", settings.openAiModel)
-            .put("max_tokens", 512)
+            .put("max_tokens", 1024)
             .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", contentArr)))
         val conn = (URL("https://api.anthropic.com/v1/messages").openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"

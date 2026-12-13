@@ -112,7 +112,7 @@ class NovaAgentRunner private constructor(private val appContext: Context) {
         }
     }
 
-    fun startTask(goal: String, maxSteps: Int = 45) {
+    fun startTask(goal: String, maxSteps: Int = 80) {
         val cleanGoal = goal.trim()
         if (cleanGoal.isBlank()) return
 
@@ -133,6 +133,13 @@ class NovaAgentRunner private constructor(private val appContext: Context) {
             var lastActionKey: String? = null
             var lastAnnouncedText: String? = null
             var consecutiveSameCount = 0
+
+            val initialSettings = settingsStore.load()
+            val planText = if (cleanGoal.length > 35 || cleanGoal.contains(" and ", ignoreCase = true) || cleanGoal.contains(".")) {
+                api.generateSubGoalPlan(initialSettings, cleanGoal)
+            } else {
+                ""
+            }
 
             for (step in 1..maxSteps) {
                 val activeSvc = NovaAccessibilityService.instance
@@ -156,7 +163,8 @@ class NovaAgentRunner private constructor(private val appContext: Context) {
                     uiTree = uiTree,
                     nodes = nodes,
                     history = history,
-                    screenshotBase64 = shot
+                    screenshotBase64 = shot,
+                    planText = planText
                 )
 
                 val turn = result.getOrElse { err ->

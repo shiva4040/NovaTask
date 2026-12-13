@@ -8,6 +8,7 @@ import android.content.Intent
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.RadialGradient
 import android.graphics.RectF
@@ -29,6 +30,7 @@ import android.view.WindowManager
 import android.view.animation.LinearInterpolator
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.novatask.api.MainActivity
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
@@ -42,11 +44,11 @@ class NovaOrbOverlay(private val context: Context) {
     private var containerView: LinearLayout? = null
     private var expandedBar: LinearLayout? = null
     private var stepPill: TextView? = null
-    private var orbView: AuroraFogOrbView? = null
+    private var collapsedOrb: AuroraFogOrbView? = null
     private var centerPillOrb: AuroraFogOrbView? = null
     private var layoutParams: WindowManager.LayoutParams? = null
-    private var muteBtn: TextView? = null
-    private var micBtnView: TextView? = null
+    private var micIconView: VectorCircleButton? = null
+    private var muteIconView: VectorCircleButton? = null
 
     private var speechRecognizer: SpeechRecognizer? = null
     private var voiceActive = false
@@ -62,102 +64,103 @@ class NovaOrbOverlay(private val context: Context) {
             }
             val density = context.resources.displayMetrics.density
             val orbSize = (56 * density).toInt()
-            val circleBtnSize = (42 * density).toInt()
+            val circleSize = (46 * density).toInt()
 
             val container = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
             }
 
             val pillBg = GradientDrawable().apply {
                 setColor(Color.argb(235, 14, 14, 20))
                 cornerRadius = 16 * density
-                setStroke((1 * density).toInt(), Color.argb(130, 59, 130, 246))
+                setStroke((1 * density).toInt(), Color.argb(130, 96, 165, 250))
             }
 
             val pill = TextView(context).apply {
                 textSize = 12f
                 setTextColor(Color.WHITE)
-                setPadding((12 * density).toInt(), (6 * density).toInt(), (12 * density).toInt(), (6 * density).toInt())
+                setPadding((12 * density).toInt(), (5 * density).toInt(), (12 * density).toInt(), (5 * density).toInt())
                 background = pillBg
                 visibility = View.GONE
-                maxWidth = (180 * density).toInt()
+                maxWidth = (240 * density).toInt()
                 setSingleLine(true)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = (8 * density).toInt() }
             }
 
-            // Gemini-style floating circular icon bar (no text input box)
+            // Exact Gemini-style floating bar: (+) [↑] [ Fog Pill ] (Mic) [(Mute)] (X)
             val bar = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 visibility = View.GONE
             }
 
-            fun makeFrostedCircle(symbol: String, marginLeftDp: Int = 8): TextView {
-                val bg = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(Color.argb(235, 18, 20, 32))
-                    setStroke((1 * density).toInt(), Color.argb(95, 255, 255, 255))
-                }
-                return TextView(context).apply {
-                    text = symbol
-                    textSize = 16f
-                    gravity = Gravity.CENTER
-                    setTextColor(Color.WHITE)
-                    background = bg
-                    layoutParams = LinearLayout.LayoutParams(circleBtnSize, circleBtnSize).apply {
+            fun addCircleButton(icon: IconType, marginLeftDp: Int = 8, onClick: () -> Unit): VectorCircleButton {
+                return VectorCircleButton(context, icon).apply {
+                    layoutParams = LinearLayout.LayoutParams(circleSize, circleSize).apply {
                         leftMargin = (marginLeftDp * density).toInt()
                     }
+                    setOnClickListener {
+                        it.playSoundEffect(SoundEffectConstants.CLICK)
+                        onClick()
+                    }
                 }
+            }
+
+            val plusBtn = addCircleButton(IconType.PLUS, marginLeftDp = 0) {
+                val intent = Intent(context, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                }
+                context.startActivity(intent)
+            }
+
+            val shareBtn = addCircleButton(IconType.UPLOAD, marginLeftDp = 8) {
+                toggleBar(false)
             }
 
             val centerGlowPill = AuroraFogOrbView(context, isPill = true).apply {
-                layoutParams = LinearLayout.LayoutParams((88 * density).toInt(), (48 * density).toInt())
+                layoutParams = LinearLayout.LayoutParams((114 * density).toInt(), (54 * density).toInt()).apply {
+                    leftMargin = (10 * density).toInt()
+                }
                 setOnClickListener {
                     it.playSoundEffect(SoundEffectConstants.CLICK)
                     if (voiceActive) stopVoiceMode() else startVoiceMode()
                 }
             }
 
-            val micView = makeFrostedCircle("🎙", marginLeftDp = 8).apply {
-                setOnClickListener {
-                    it.playSoundEffect(SoundEffectConstants.CLICK)
-                    if (voiceActive) stopVoiceMode() else startVoiceMode()
-                }
+            val micBtn = addCircleButton(IconType.MIC, marginLeftDp = 10) {
+                if (voiceActive) stopVoiceMode() else startVoiceMode()
             }
 
-            val muteView = makeFrostedCircle("🔇", marginLeftDp = 8).apply {
+            val muteBtn = addCircleButton(IconType.MUTE, marginLeftDp = 8) {
+                val muted = runner.toggleMute()
+                refreshControlStyles(muted)
+            }.apply {
                 visibility = View.GONE
-                setOnClickListener {
-                    it.playSoundEffect(SoundEffectConstants.CLICK)
-                    val muted = runner.toggleMute()
-                    refreshControlStyles(muted)
-                }
             }
 
-            val closeView = makeFrostedCircle("✕", marginLeftDp = 8).apply {
-                setOnClickListener {
-                    it.playSoundEffect(SoundEffectConstants.CLICK)
-                    stopVoiceMode()
-                    if (runner.isRunning.value) {
-                        runner.stopTask(announce = true)
-                    }
-                    toggleBar(false)
-                }
+            val closeBtn = addCircleButton(IconType.CLOSE, marginLeftDp = 8) {
+                stopVoiceMode()
+                if (runner.isRunning.value) runner.stopTask(announce = true)
+                toggleBar(false)
             }
 
+            bar.addView(plusBtn)
+            bar.addView(shareBtn)
             bar.addView(centerGlowPill)
-            bar.addView(micView)
-            bar.addView(muteView)
-            bar.addView(closeView)
+            bar.addView(micBtn)
+            bar.addView(muteBtn)
+            bar.addView(closeBtn)
 
             val orb = AuroraFogOrbView(context, isPill = false).apply {
-                layoutParams = LinearLayout.LayoutParams(orbSize, orbSize).apply {
-                    leftMargin = (6 * density).toInt()
-                }
+                layoutParams = LinearLayout.LayoutParams(orbSize, orbSize)
             }
 
-            container.addView(bar)
             container.addView(pill)
+            container.addView(bar)
             container.addView(orb)
 
             val type = when {
@@ -180,9 +183,9 @@ class NovaOrbOverlay(private val context: Context) {
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT
             ).apply {
-                gravity = Gravity.TOP or Gravity.END
-                x = (12 * density).toInt()
-                y = (260 * density).toInt()
+                gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                x = 0
+                y = (28 * density).toInt()
             }
 
             attachDragAndClick(orb, params, container)
@@ -191,10 +194,10 @@ class NovaOrbOverlay(private val context: Context) {
                 containerView = container
                 expandedBar = bar
                 stepPill = pill
-                orbView = orb
+                collapsedOrb = orb
                 centerPillOrb = centerGlowPill
-                muteBtn = muteView
-                micBtnView = micView
+                micIconView = micBtn
+                muteIconView = muteBtn
                 layoutParams = params
                 refreshControlStyles(runner.isMuted.value)
             }
@@ -212,19 +215,11 @@ class NovaOrbOverlay(private val context: Context) {
     }
 
     private fun refreshControlStyles(muted: Boolean) {
-        muteBtn?.apply {
+        muteIconView?.apply {
             visibility = if (voiceActive) View.VISIBLE else View.GONE
-            text = if (muted) "🔇" else "🔊"
-            (background as? GradientDrawable)?.setColor(
-                if (muted) Color.argb(235, 185, 28, 28) else Color.argb(235, 18, 20, 32)
-            )
+            setHighlight(muted, activeRed = true)
         }
-        micBtnView?.apply {
-            text = "🎙"
-            (background as? GradientDrawable)?.setColor(
-                if (voiceActive) Color.argb(235, 37, 99, 235) else Color.argb(235, 18, 20, 32)
-            )
-        }
+        micIconView?.setHighlight(voiceActive, activeRed = false)
         centerPillOrb?.setActive(voiceActive || runner.isRunning.value)
     }
 
@@ -232,14 +227,14 @@ class NovaOrbOverlay(private val context: Context) {
         val bar = expandedBar ?: return
         val showNow = forceShow ?: (bar.visibility != View.VISIBLE)
         bar.visibility = if (showNow) View.VISIBLE else View.GONE
-        orbView?.visibility = if (showNow) View.GONE else View.VISIBLE
+        collapsedOrb?.visibility = if (showNow) View.GONE else View.VISIBLE
         if (showNow) refreshControlStyles(runner.isMuted.value)
     }
 
     private fun startVoiceMode() {
         voiceActive = true
         refreshControlStyles(runner.isMuted.value)
-        orbView?.setActive(true)
+        collapsedOrb?.setActive(true)
         listenNextLoop()
     }
 
@@ -247,7 +242,7 @@ class NovaOrbOverlay(private val context: Context) {
         voiceActive = false
         runCatching { speechRecognizer?.cancel() }
         refreshControlStyles(runner.isMuted.value)
-        orbView?.setActive(runner.isRunning.value)
+        collapsedOrb?.setActive(runner.isRunning.value)
     }
 
     private fun listenNextLoop() {
@@ -349,10 +344,10 @@ class NovaOrbOverlay(private val context: Context) {
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    val dx = (touchX - event.rawX).toInt()
-                    val dy = (event.rawY - touchY).toInt()
+                    val dx = (event.rawX - touchX).toInt()
+                    val dy = (touchY - event.rawY).toInt()
                     if (abs(dx) > 8 || abs(dy) > 8) moved = true
-                    params.x = (initX + dx).coerceAtLeast(0)
+                    params.x = initX + dx
                     params.y = (initY + dy).coerceAtLeast(0)
                     runCatching { windowManager.updateViewLayout(root, params) }
                     true
@@ -374,12 +369,12 @@ class NovaOrbOverlay(private val context: Context) {
             val pill = stepPill ?: return@post
             if (label.isNullOrBlank()) {
                 pill.visibility = View.GONE
-                orbView?.setActive(voiceActive)
+                collapsedOrb?.setActive(voiceActive)
                 centerPillOrb?.setActive(voiceActive)
             } else {
                 pill.text = label
                 pill.visibility = View.VISIBLE
-                orbView?.setActive(true)
+                collapsedOrb?.setActive(true)
                 centerPillOrb?.setActive(true)
             }
         }
@@ -395,14 +390,89 @@ class NovaOrbOverlay(private val context: Context) {
             stopVoiceMode()
             runCatching { speechRecognizer?.destroy() }
             speechRecognizer = null
-            orbView?.stopAnim()
+            collapsedOrb?.stopAnim()
             centerPillOrb?.stopAnim()
             containerView?.let { runCatching { windowManager.removeView(it) } }
             containerView = null
             expandedBar = null
             stepPill = null
-            orbView = null
+            collapsedOrb = null
             centerPillOrb = null
+        }
+    }
+
+    private enum class IconType { PLUS, UPLOAD, MIC, MUTE, CLOSE }
+
+    private class VectorCircleButton(context: Context, private val type: IconType) : View(context) {
+        private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        private val rect = RectF()
+        private var highlighted = false
+        private var isRed = false
+
+        fun setHighlight(on: Boolean, activeRed: Boolean) {
+            highlighted = on
+            isRed = activeRed
+            invalidate()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val cx = width / 2f
+            val cy = height / 2f
+            val r = minOf(width, height) / 2f
+
+            val centerCol = when {
+                highlighted && isRed -> Color.argb(240, 153, 27, 27)
+                highlighted -> Color.argb(240, 30, 64, 175)
+                else -> Color.argb(235, 32, 34, 52)
+            }
+            val edgeCol = Color.argb(245, 10, 12, 22)
+            bgPaint.shader = RadialGradient(cx, cy, r, centerCol, edgeCol, Shader.TileMode.CLAMP)
+            canvas.drawCircle(cx, cy, r - 1f, bgPaint)
+
+            val s = r * 0.42f
+            strokePaint.strokeWidth = r * 0.11f
+
+            when (type) {
+                IconType.PLUS -> {
+                    canvas.drawLine(cx - s, cy, cx + s, cy, strokePaint)
+                    canvas.drawLine(cx, cy - s, cx, cy + s, strokePaint)
+                }
+                IconType.UPLOAD -> {
+                    rect.set(cx - s * 1.05f, cy - s * 0.85f, cx + s * 1.05f, cy + s * 0.85f)
+                    canvas.drawRoundRect(rect, s * 0.35f, s * 0.35f, strokePaint)
+                    canvas.drawLine(cx, cy + s * 0.45f, cx, cy - s * 0.4f, strokePaint)
+                    val p = Path().apply {
+                        moveTo(cx - s * 0.38f, cy - s * 0.05f)
+                        lineTo(cx, cy - s * 0.44f)
+                        lineTo(cx + s * 0.38f, cy - s * 0.05f)
+                    }
+                    canvas.drawPath(p, strokePaint)
+                }
+                IconType.MIC -> {
+                    rect.set(cx - s * 0.38f, cy - s * 0.9f, cx + s * 0.38f, cy + s * 0.15f)
+                    canvas.drawRoundRect(rect, s * 0.38f, s * 0.38f, strokePaint)
+                    rect.set(cx - s * 0.72f, cy - s * 0.3f, cx + s * 0.72f, cy + s * 0.55f)
+                    canvas.drawArc(rect, 0f, 180f, false, strokePaint)
+                    canvas.drawLine(cx, cy + s * 0.55f, cx, cy + s * 0.9f, strokePaint)
+                }
+                IconType.MUTE -> {
+                    canvas.drawLine(cx - s * 0.65f, cy - s * 0.65f, cx + s * 0.65f, cy + s * 0.65f, strokePaint)
+                    rect.set(cx - s * 0.36f, cy - s * 0.85f, cx + s * 0.36f, cy + s * 0.12f)
+                    canvas.drawRoundRect(rect, s * 0.36f, s * 0.36f, strokePaint)
+                }
+                IconType.CLOSE -> {
+                    val d = s * 0.78f
+                    canvas.drawLine(cx - d, cy - d, cx + d, cy + d, strokePaint)
+                    canvas.drawLine(cx + d, cy - d, cx - d, cy + d, strokePaint)
+                }
+            }
         }
     }
 
@@ -412,7 +482,7 @@ class NovaOrbOverlay(private val context: Context) {
         private var phase = 0f
         private var active = false
         private val animator = ValueAnimator.ofFloat(0f, 360f).apply {
-            duration = 3200L
+            duration = 2800L
             repeatCount = ValueAnimator.INFINITE
             interpolator = LinearInterpolator()
             addUpdateListener {
@@ -442,18 +512,33 @@ class NovaOrbOverlay(private val context: Context) {
                 val r = height / 2f
                 pillRect.set(0f, 0f, width.toFloat(), height.toFloat())
                 paint.shader = null
-                paint.color = Color.argb(240, 14, 18, 32)
+                paint.color = Color.argb(245, 14, 17, 28)
                 canvas.drawRoundRect(pillRect, r, r, paint)
 
-                val shiftX = (sin(rad) * width * 0.14f).toFloat()
+                // Continuously moving dual-layer fog inside the pill
+                val shiftX1 = (sin(rad) * width * 0.22f).toFloat()
+                val shiftY1 = (cos(rad) * height * 0.14f).toFloat()
                 paint.shader = RadialGradient(
-                    cx + shiftX, height * 0.85f, width * 0.65f,
+                    cx + shiftX1, height * 0.84f + shiftY1, width * 0.62f,
                     intArrayOf(
-                        Color.argb((195 * boost).toInt().coerceAtMost(255), 147, 197, 253),
-                        Color.argb(130, 59, 130, 246),
+                        Color.argb((220 * boost).toInt().coerceAtMost(255), 147, 197, 253),
+                        Color.argb(150, 59, 130, 246),
                         Color.TRANSPARENT
                     ),
                     floatArrayOf(0.0f, 0.55f, 1.0f),
+                    Shader.TileMode.CLAMP
+                )
+                canvas.drawRoundRect(pillRect, r, r, paint)
+
+                val shiftX2 = (cos(rad * 1.3) * width * 0.20f).toFloat()
+                paint.shader = RadialGradient(
+                    cx - shiftX2, height * 0.78f - shiftY1, width * 0.52f,
+                    intArrayOf(
+                        Color.argb((185 * boost).toInt().coerceAtMost(255), 191, 219, 254),
+                        Color.argb(100, 99, 102, 241),
+                        Color.TRANSPARENT
+                    ),
+                    floatArrayOf(0.0f, 0.5f, 1.0f),
                     Shader.TileMode.CLAMP
                 )
                 canvas.drawRoundRect(pillRect, r, r, paint)
@@ -462,14 +547,14 @@ class NovaOrbOverlay(private val context: Context) {
             }
 
             val maxR = (minOf(width, height) / 2f) * 0.96f
-            val driftX = (sin(rad) * maxR * 0.16).toFloat()
-            val driftY = (cos(rad) * maxR * 0.14).toFloat()
+            val driftX = (sin(rad) * maxR * 0.18).toFloat()
+            val driftY = (cos(rad) * maxR * 0.16).toFloat()
 
             paint.shader = RadialGradient(
                 cx + driftX * 0.5f, cy - driftY * 0.5f, maxR,
                 intArrayOf(
-                    Color.argb((150 * boost).toInt().coerceAtMost(245), 56, 189, 248),
-                    Color.argb((75 * boost).toInt().coerceAtMost(200), 99, 102, 241),
+                    Color.argb((155 * boost).toInt().coerceAtMost(245), 56, 189, 248),
+                    Color.argb((80 * boost).toInt().coerceAtMost(200), 99, 102, 241),
                     Color.TRANSPARENT
                 ),
                 floatArrayOf(0.0f, 0.55f, 1.0f),
@@ -480,7 +565,7 @@ class NovaOrbOverlay(private val context: Context) {
             paint.shader = RadialGradient(
                 cx - driftX, cy + driftY, maxR * 0.78f,
                 intArrayOf(
-                    Color.argb((175 * boost).toInt().coerceAtMost(245), 168, 85, 247),
+                    Color.argb((180 * boost).toInt().coerceAtMost(245), 168, 85, 247),
                     Color.argb(65, 217, 70, 239),
                     Color.TRANSPARENT
                 ),
@@ -492,8 +577,8 @@ class NovaOrbOverlay(private val context: Context) {
             paint.shader = RadialGradient(
                 cx + driftX * 0.7f, cy + driftY * 0.4f, maxR * 0.58f,
                 intArrayOf(
-                    Color.argb((210 * boost).toInt().coerceAtMost(255), 224, 242, 254),
-                    Color.argb(80, 56, 189, 248),
+                    Color.argb((215 * boost).toInt().coerceAtMost(255), 224, 242, 254),
+                    Color.argb(85, 56, 189, 248),
                     Color.TRANSPARENT
                 ),
                 floatArrayOf(0.0f, 0.48f, 1.0f),
