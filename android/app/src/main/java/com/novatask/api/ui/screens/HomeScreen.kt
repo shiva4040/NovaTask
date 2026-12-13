@@ -46,8 +46,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.novatask.api.ui.NovaUiState
+import com.novatask.api.ui.theme.NovaAccent
+import com.novatask.api.ui.theme.NovaBorder
 import com.novatask.api.ui.theme.NovaCyan
 import com.novatask.api.ui.theme.NovaGreen
+import com.novatask.api.ui.theme.NovaSurface
 import com.novatask.api.ui.theme.NovaSurfaceVariant
 import kotlinx.coroutines.launch
 
@@ -85,7 +88,7 @@ fun HomeScreen(
         drawerState = drawerState,
         drawerContent = {
             ModalDrawerSheet(
-                drawerContainerColor = Color(0xFF0D1226),
+                drawerContainerColor = NovaSurface,
                 modifier = Modifier.width(296.dp)
             ) {
                 Column(
@@ -263,21 +266,6 @@ fun HomeScreen(
         }
     ) {
     Box(modifier = Modifier.fillMaxSize()) {
-        // Unique NovaTask subtle dot-grid canvas background
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val step = 22.dp.toPx()
-            val dotColor = Color(0xFF38BDF8).copy(alpha = 0.09f)
-            var y = step / 2f
-            while (y < size.height) {
-                var x = step / 2f
-                while (x < size.width) {
-                    drawCircle(color = dotColor, radius = 1.4.dp.toPx(), center = Offset(x, y))
-                    x += step
-                }
-                y += step
-            }
-        }
-
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -437,15 +425,13 @@ fun HomeScreen(
                             horizontalArrangement = if (msg.isUser) Arrangement.End else Arrangement.Start
                         ) {
                             Surface(
-                                shape = RoundedCornerShape(18.dp),
-                                color = if (msg.isUser) MaterialTheme.colorScheme.primaryContainer else Color(0xFF11172E),
-                                modifier = Modifier
-                                    .widthIn(max = 310.dp)
-                                    .border(
-                                        1.dp,
-                                        if (msg.isUser) Color.Transparent else NovaCyan.copy(alpha = 0.22f),
-                                        RoundedCornerShape(18.dp)
-                                    )
+                                shape = RoundedCornerShape(16.dp),
+                                color = if (msg.isUser) MaterialTheme.colorScheme.primaryContainer else NovaSurface,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (msg.isUser) NovaAccent.copy(alpha = 0.35f) else NovaBorder
+                                ),
+                                modifier = Modifier.widthIn(max = 310.dp)
                             ) {
                                 Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                                     if (!msg.isUser && !msg.stepTag.isNullOrBlank()) {
@@ -470,7 +456,9 @@ fun HomeScreen(
             val recentHistory = (
                 state.chatMessages.filter { it.isUser }.map { it.text.trim() } +
                     state.savedWorkflows.map { it.goal.trim() }
-                ).filter { it.isNotBlank() }.distinct().takeLast(3).reversed()
+                ).filter {
+                it.isNotBlank() && it.lowercase() !in setOf("stop", "cancel", "ruko")
+            }.distinct().takeLast(3).reversed()
             if (recentHistory.isNotEmpty()) {
                 val chipView = androidx.compose.ui.platform.LocalView.current
                 Row(
@@ -507,38 +495,38 @@ fun HomeScreen(
                 }
             }
 
-            // Crisp outlined capsule input bar with dynamic glow & voice-triggered Mute button
+            // Crisp outlined capsule input bar with clear button spacing & dynamic glow
             val isConversing = state.isListening || state.voiceModeActive || state.isAgentRunning
             Column(modifier = Modifier.fillMaxWidth()) {
                 Surface(
                     shape = RoundedCornerShape(28.dp),
-                    color = Color(0xFF11172E),
+                    color = NovaSurface,
                     modifier = Modifier
                         .fillMaxWidth()
                         .shadow(
-                            elevation = if (isConversing) 18.dp else 6.dp,
+                            elevation = if (isConversing) 16.dp else 4.dp,
                             shape = RoundedCornerShape(28.dp),
-                            ambientColor = if (isConversing) NovaCyan else Color.Black,
-                            spotColor = if (isConversing) Color(0xFF8B5CF6) else Color.Black
+                            ambientColor = if (isConversing) NovaAccent else Color.Black,
+                            spotColor = if (isConversing) NovaCyan else Color.Black
                         )
                         .border(
                             width = if (isConversing) 1.4.dp else 1.dp,
-                            color = NovaCyan.copy(alpha = if (isConversing) 0.85f else 0.45f),
+                            color = if (isConversing) NovaAccent.copy(alpha = 0.85f) else NovaBorder,
                             shape = RoundedCornerShape(28.dp)
                         )
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                            .padding(start = 18.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Box(modifier = Modifier.weight(1f)) {
                             if (input.isEmpty()) {
                                 Text(
                                     text = if (state.isListening) "Listening..." else "Ask NovaTask anything",
-                                    fontSize = 14.sp,
+                                    fontSize = 14.5.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
@@ -548,7 +536,7 @@ fun HomeScreen(
                                 singleLine = true,
                                 textStyle = TextStyle(
                                     color = MaterialTheme.colorScheme.onSurface,
-                                    fontSize = 14.sp
+                                    fontSize = 14.5.sp
                                 ),
                                 cursorBrush = SolidColor(NovaCyan),
                                 modifier = Modifier.fillMaxWidth()
@@ -566,9 +554,10 @@ fun HomeScreen(
                                     onToggleMute()
                                 },
                                 modifier = Modifier
-                                    .size(38.dp)
+                                    .size(40.dp)
                                     .clip(CircleShape)
-                                    .background(if (state.isMuted) Color(0xFFEF4444).copy(alpha = 0.25f) else NovaSurfaceVariant)
+                                    .background(if (state.isMuted) Color(0xFFEF4444).copy(alpha = 0.22f) else NovaSurfaceVariant)
+                                    .border(1.dp, if (state.isMuted) Color(0xFFEF4444).copy(alpha = 0.5f) else NovaBorder, CircleShape)
                             ) {
                                 Icon(
                                     imageVector = if (state.isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.Default.MicOff,
@@ -588,9 +577,10 @@ fun HomeScreen(
                                 }
                             },
                             modifier = Modifier
-                                .size(38.dp)
+                                .size(40.dp)
                                 .clip(CircleShape)
                                 .background(if (state.isListening) Color(0xFFEF4444) else NovaSurfaceVariant)
+                                .border(1.dp, if (state.isListening) Color(0xFFEF4444) else NovaBorder, CircleShape)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Mic,
@@ -613,12 +603,13 @@ fun HomeScreen(
                             modifier = Modifier
                                 .size(40.dp)
                                 .clip(CircleShape)
-                                .background(if (input.isNotBlank()) NovaCyan else NovaSurfaceVariant)
+                                .background(if (input.isNotBlank()) NovaAccent else NovaSurfaceVariant)
+                                .border(1.dp, if (input.isNotBlank()) NovaAccent else NovaBorder, CircleShape)
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.Send,
                                 contentDescription = "Send",
-                                tint = if (input.isNotBlank()) Color(0xFF090D1F) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = if (input.isNotBlank()) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(18.dp)
                             )
                         }

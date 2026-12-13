@@ -163,27 +163,34 @@ private fun NovaTaskApp(initialOrbGoal: String = "", vm: NovaViewModel = viewMod
     }
 
     Scaffold(
+        containerColor = com.novatask.api.ui.theme.NovaBg,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
-            NavigationBar {
-                NavigationBarItem(
-                    selected = tab == 0,
-                    onClick = { view.playSoundEffect(SoundEffectConstants.CLICK); tab = 0 },
-                    icon = { Icon(Icons.Default.Home, null) },
-                    label = { Text("Chat") }
-                )
-                NavigationBarItem(
-                    selected = tab == 1,
-                    onClick = { view.playSoundEffect(SoundEffectConstants.CLICK); tab = 1 },
-                    icon = { Icon(Icons.Default.AccountTree, null) },
-                    label = { Text("Workflows") }
-                )
-                NavigationBarItem(
-                    selected = tab == 2,
-                    onClick = { view.playSoundEffect(SoundEffectConstants.CLICK); tab = 2 },
-                    icon = { Icon(Icons.Default.Settings, null) },
-                    label = { Text("Settings") }
-                )
+            Column {
+                HorizontalDivider(color = com.novatask.api.ui.theme.NovaBorder, thickness = 1.dp)
+                NavigationBar(
+                    containerColor = com.novatask.api.ui.theme.NovaSurface,
+                    tonalElevation = 0.dp
+                ) {
+                    NavigationBarItem(
+                        selected = tab == 0,
+                        onClick = { view.playSoundEffect(SoundEffectConstants.CLICK); tab = 0 },
+                        icon = { Icon(Icons.Default.Home, null) },
+                        label = { Text("Chat") }
+                    )
+                    NavigationBarItem(
+                        selected = tab == 1,
+                        onClick = { view.playSoundEffect(SoundEffectConstants.CLICK); tab = 1 },
+                        icon = { Icon(Icons.Default.AccountTree, null) },
+                        label = { Text("Workflows") }
+                    )
+                    NavigationBarItem(
+                        selected = tab == 2,
+                        onClick = { view.playSoundEffect(SoundEffectConstants.CLICK); tab = 2 },
+                        icon = { Icon(Icons.Default.Settings, null) },
+                        label = { Text("Settings") }
+                    )
+                }
             }
         }
     ) { innerPadding ->
