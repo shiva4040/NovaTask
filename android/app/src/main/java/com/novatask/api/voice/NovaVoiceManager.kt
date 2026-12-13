@@ -37,14 +37,15 @@ class NovaVoiceManager(context: Context) {
             engine.setLanguage(Locale("en", "IN"))
         }
         runCatching {
-            val best = engine.voices?.firstOrNull { v ->
-                v.locale.language == preferred.language && !v.isNetworkConnectionRequired
-            } ?: engine.voices?.firstOrNull { v ->
-                v.locale.language == preferred.language
-            }
+            val voices = engine.voices.orEmpty().filter { it.locale.language == preferred.language }
+            val best = voices.firstOrNull { v ->
+                v.isNetworkConnectionRequired && (v.name.contains("network", true) || v.name.contains("neural", true) || v.name.contains("wavenet", true))
+            } ?: voices.firstOrNull { it.isNetworkConnectionRequired }
+                ?: voices.firstOrNull { !it.features.contains("notInstalled") }
+                ?: voices.firstOrNull()
             if (best != null) engine.voice = best
-            engine.setSpeechRate(1.02f)
-            engine.setPitch(1.0f)
+            engine.setSpeechRate(1.0f)
+            engine.setPitch(0.98f)
         }
     }
 
@@ -53,7 +54,10 @@ class NovaVoiceManager(context: Context) {
         val hasDevanagari = text.any { it in '\u0900'..'\u097F' }
         selectWarmVoice(if (hasDevanagari) Locale("hi", "IN") else Locale("en", "IN"))
         val mode = if (queue) TextToSpeech.QUEUE_ADD else TextToSpeech.QUEUE_FLUSH
-        tts?.speak(text, mode, null, "novatask_${System.nanoTime()}")
+        val params = Bundle().apply {
+            putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
+        }
+        tts?.speak(text, mode, params, "novatask_${System.nanoTime()}")
     }
 
     fun stopSpeaking() {

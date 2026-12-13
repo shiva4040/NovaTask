@@ -54,6 +54,38 @@ class WorkflowStore(context: Context) {
     fun saveSuccessfulWorkflow(goal: String, steps: List<ReActTurn>, summary: String): List<SavedWorkflow> {
         val cleanGoal = goal.trim()
         if (cleanGoal.isBlank() || steps.isEmpty()) return loadAll()
+
+        // Verify completion: must finish with done=true and no API/execution failure
+        val last = steps.lastOrNull() ?: return loadAll()
+        if (!last.done || steps.any { it.thought.equals("API call error", ignoreCase = true) }) {
+            return loadAll()
+        }
+
+        // Consolidate: drop noisy waits, failed observations, and duplicate consecutive non-digit actions
+        val cleaned = mutableListOf<ReActTurn>()
+        for (st in steps) {
+            val act = st.action.trim().lowercase()
+            if (act == "wait") continue
+            val obsLow = st.observation.lowercase()
+            if (obsLow.contains("not found") || obsLow.contains("failed") || obsLow.contains("no editable")) {
+                continue
+            }
+            val prev = cleaned.lastOrNull()
+            val isSingleDigit = st.target.trim().length == 1 && st.target.trim()[0].isDigit()
+            if (prev != null && !isSingleDigit &&
+                prev.action.equals(st.action, ignoreCase = true) &&
+                prev.target.equals(st.target, ignoreCase = true)
+            ) {
+                continue
+            }
+            cleaned.add(st.copy(step = cleaned.size + 1))
+        }
+
+        // Quality gate: reject empty or bloated (15+ step) random runs
+        if (cleaned.isEmpty() || cleaned.size > 15) {
+            return loadAll()
+        }
+
         val current = loadAll().filterNot { it.goal.equals(cleanGoal, ignoreCase = true) }.toMutableList()
         current.add(
             0,
@@ -61,7 +93,7 @@ class WorkflowStore(context: Context) {
                 id = "${System.currentTimeMillis()}",
                 goal = cleanGoal,
                 savedAtMs = System.currentTimeMillis(),
-                steps = steps,
+                steps = cleaned,
                 summary = summary
             )
         )

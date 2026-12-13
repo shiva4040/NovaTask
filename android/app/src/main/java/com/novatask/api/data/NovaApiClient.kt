@@ -211,7 +211,17 @@ class NovaApiClient {
                         settings, goal, stepNumber, currentPackage, uiTree, nodesArr, histArr, screenshotBase64
                     )
                 }
-                error("Add your Gemini API Key in the API tab to run ReAct directly on your phone.")
+                if (settings.aiProvider == "anthropic" && settings.openAiApiKey.isNotBlank()) {
+                    return@runCatching reActDirectlyWithAnthropic(
+                        settings, goal, stepNumber, currentPackage, uiTree, histArr, screenshotBase64
+                    )
+                }
+                if (settings.aiProvider != "gemini" && settings.openAiApiKey.isNotBlank()) {
+                    return@runCatching reActDirectlyWithOpenAiCompatible(
+                        settings, goal, stepNumber, currentPackage, uiTree, histArr, screenshotBase64
+                    )
+                }
+                error("Add your API Key in Settings to run NovaTask directly on your phone.")
             }
             val backendRes = runCatching {
                 val (code, text) = request("${settings.backendUrl}/api/agent/step", "POST", body, settings.apiToken)
@@ -268,7 +278,7 @@ Request: $prompt"""
         histArr: JSONArray,
         screenshotBase64: String?
     ): ReActTurn {
-        val prompt = """You are NovaTask ReAct Agent controlling Android via UI Tree. Decide the SINGLE next action.
+        val prompt = """You are NovaTask, an autonomous Android agent. Pick the MOST DIRECT, MINIMAL single next action (avoid unnecessary HOME/scrolls; use open_app directly when opening an app).
 Return ONLY JSON:
 {"thought":"...","action":"tap|long_press|input_text|swipe|open_app|open_url|open_settings|back|home|recents|notifications|quick_settings|wait|notify|done","node_index":-1,"target":"...","x":0,"y":0,"text":"...","direction":"up|down|left|right","done":false,"summary":"..."}
 Goal: $goal
@@ -280,6 +290,118 @@ ${uiTree.take(4500)}"""
         val raw = callGeminiJson(settings.geminiApiKey, settings.geminiModel, prompt, screenshotBase64)
         val obj = extractJsonObject(raw)
         return parseReActTurn(stepNumber, obj, "direct-gemini:${settings.geminiModel}")
+    }
+
+    private fun reActDirectlyWithOpenAiCompatible(
+        settings: AppSettings,
+        goal: String,
+        stepNumber: Int,
+        currentPackage: String,
+        uiTree: String,
+        histArr: JSONArray,
+        screenshotBase64: String?
+    ): ReActTurn {
+        val prompt = """You are NovaTask, an autonomous Android agent. Pick the MOST DIRECT, MINIMAL single next action (avoid unnecessary HOME/scrolls; use open_app directly when opening an app).
+Return ONLY JSON:
+{"thought":"...","action":"tap|long_press|input_text|swipe|open_app|open_url|open_settings|back|home|recents|notifications|quick_settings|wait|notify|done","node_index":-1,"target":"...","x":0,"y":0,"text":"...","direction":"up|down|left|right","done":false,"summary":"..."}
+Goal: $goal
+Package: $currentPackage
+Step: $stepNumber
+History: $histArr
+UI_Tree:
+${uiTree.take(4500)}"""
+        val base = settings.openAiBaseUrl.trimEnd('/')
+        val url = URL("$base/chat/completions")
+        val contentArr = JSONArray().put(JSONObject().put("type", "text").put("text", prompt))
+        if (!screenshotBase64.isNullOrBlank() && settings.aiProvider != "groq") {
+            contentArr.put(
+                JSONObject()
+                    .put("type", "image_url")
+                    .put("image_url", JSONObject().put("url", "data:image/jpeg;base64,$screenshotBase64"))
+            )
+        }
+        val payload = JSONObject()
+            .put("model", settings.openAiModel)
+            .put("temperature", 0.1)
+            .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", contentArr)))
+        val conn = (url.openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 15000
+            readTimeout = 45000
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json")
+            setRequestProperty("Authorization", "Bearer ${settings.openAiApiKey}")
+        }
+        OutputStreamWriter(conn.outputStream).use { it.write(payload.toString()) }
+        val code = conn.responseCode
+        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+        val text = stream.bufferedReader().readText()
+        conn.disconnect()
+        if (code !in 200..299) error("${settings.aiProvider.uppercase()} HTTP $code: ${text.take(220)}")
+        val content = JSONObject(text)
+            .getJSONArray("choices")
+            .getJSONObject(0)
+            .getJSONObject("message")
+            .optString("content", "{}")
+        return parseReActTurn(stepNumber, extractJsonObject(content), "direct-${settings.aiProvider}:${settings.openAiModel}")
+    }
+
+    private fun reActDirectlyWithAnthropic(
+        settings: AppSettings,
+        goal: String,
+        stepNumber: Int,
+        currentPackage: String,
+        uiTree: String,
+        histArr: JSONArray,
+        screenshotBase64: String?
+    ): ReActTurn {
+        val prompt = """You are NovaTask, an autonomous Android agent. Pick the MOST DIRECT, MINIMAL single next action (avoid unnecessary HOME/scrolls; use open_app directly when opening an app).
+Return ONLY JSON:
+{"thought":"...","action":"tap|long_press|input_text|swipe|open_app|open_url|open_settings|back|home|recents|notifications|quick_settings|wait|notify|done","node_index":-1,"target":"...","x":0,"y":0,"text":"...","direction":"up|down|left|right","done":false,"summary":"..."}
+Goal: $goal
+Package: $currentPackage
+Step: $stepNumber
+History: $histArr
+UI_Tree:
+${uiTree.take(4500)}"""
+        val contentArr = JSONArray().put(JSONObject().put("type", "text").put("text", prompt))
+        if (!screenshotBase64.isNullOrBlank()) {
+            contentArr.put(
+                JSONObject()
+                    .put("type", "image")
+                    .put(
+                        "source",
+                        JSONObject()
+                            .put("type", "base64")
+                            .put("media_type", "image/jpeg")
+                            .put("data", screenshotBase64)
+                    )
+            )
+        }
+        val payload = JSONObject()
+            .put("model", settings.openAiModel)
+            .put("max_tokens", 512)
+            .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", contentArr)))
+        val conn = (URL("https://api.anthropic.com/v1/messages").openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 15000
+            readTimeout = 45000
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json")
+            setRequestProperty("x-api-key", settings.openAiApiKey)
+            setRequestProperty("anthropic-version", "2023-06-01")
+        }
+        OutputStreamWriter(conn.outputStream).use { it.write(payload.toString()) }
+        val code = conn.responseCode
+        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+        val text = stream.bufferedReader().readText()
+        conn.disconnect()
+        if (code !in 200..299) error("Anthropic HTTP $code: ${text.take(220)}")
+        val content = JSONObject(text)
+            .getJSONArray("content")
+            .getJSONObject(0)
+            .optString("text", "{}")
+        return parseReActTurn(stepNumber, extractJsonObject(content), "direct-anthropic:${settings.openAiModel}")
     }
 
     private fun callGeminiJson(

@@ -98,12 +98,28 @@ fun SettingsScreen(
         }
 
         Text("Provider", style = MaterialTheme.typography.labelLarge)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("gemini", "openai", "custom").forEach { p ->
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("gemini", "groq", "openai", "anthropic", "custom").forEach { p ->
                 FilterChip(
                     selected = aiProvider == p,
-                    onClick = { aiProvider = p },
-                    label = { Text(p.uppercase()) }
+                    onClick = {
+                        aiProvider = p
+                        when (p) {
+                            "groq" -> {
+                                openAiBaseUrl = "https://api.groq.com/openai/v1"
+                                openAiModel = "llama-3.3-70b-versatile"
+                            }
+                            "openai" -> {
+                                openAiBaseUrl = "https://api.openai.com/v1"
+                                openAiModel = "gpt-4o-mini"
+                            }
+                            "anthropic" -> {
+                                openAiBaseUrl = "https://api.anthropic.com/v1"
+                                openAiModel = "claude-3-5-sonnet-latest"
+                            }
+                        }
+                    },
+                    label = { Text(p.uppercase(), style = MaterialTheme.typography.labelSmall) }
                 )
             }
         }
@@ -184,7 +200,12 @@ fun SettingsScreen(
             if (res != null) {
                 latestApkUrl = res.apkUrl
                 updateStatus = if (res.isNewer) {
-                    "Update available: ${res.tagName} (Installed: v$installedVer)"
+                    val noteSummary = res.notes.trim().take(200)
+                    if (noteSummary.isNotBlank()) {
+                        "Update available: ${res.tagName} (Installed: v$installedVer)\n$noteSummary"
+                    } else {
+                        "Update available: ${res.tagName} (Installed: v$installedVer)"
+                    }
                 } else {
                     "Up to date (v$installedVer)"
                 }
@@ -207,7 +228,16 @@ fun SettingsScreen(
                         res.fold(
                             onSuccess = { info ->
                                 latestApkUrl = info.apkUrl
-                                updateStatus = if (info.isNewer) "Update available: ${info.tagName}" else "Up to date (v$installedVer)"
+                                updateStatus = if (info.isNewer) {
+                                    val noteSummary = info.notes.trim().take(200)
+                                    if (noteSummary.isNotBlank()) {
+                                        "Update available: ${info.tagName}\n$noteSummary"
+                                    } else {
+                                        "Update available: ${info.tagName}"
+                                    }
+                                } else {
+                                    "Up to date (v$installedVer)"
+                                }
                             },
                             onFailure = { updateStatus = "Check failed (offline)" }
                         )

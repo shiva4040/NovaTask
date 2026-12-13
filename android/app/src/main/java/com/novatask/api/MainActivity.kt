@@ -19,7 +19,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -45,12 +44,27 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         requestPermissionsIfNeeded()
+        val initialGoal = intent?.getStringExtra("extra_goal")?.trim().orEmpty()
         setContent {
             NovaTaskTheme {
-                NovaTaskApp()
+                NovaTaskApp(initialOrbGoal = initialGoal)
                 AutoUpdatePromptDialog()
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+    }
+
+    private fun isAccessibilityEnabled(): Boolean {
+        if (NovaAccessibilityService.instance != null) return true
+        val enabled = Settings.Secure.getString(
+            contentResolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+        ).orEmpty()
+        return enabled.contains(packageName, ignoreCase = true)
     }
 
     override fun onResume() {
@@ -75,15 +89,28 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun NovaTaskApp(vm: NovaViewModel = viewModel()) {
+private fun NovaTaskApp(initialOrbGoal: String = "", vm: NovaViewModel = viewModel()) {
     val context = LocalContext.current
     val view = LocalView.current
     val state by vm.state.collectAsState()
     var tab by remember { mutableIntStateOf(0) }
+    val accEnabled = remember(context) {
+        NovaAccessibilityService.instance != null ||
+            Settings.Secure.getString(
+                context.contentResolver,
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+            ).orEmpty().contains(context.packageName, ignoreCase = true)
+    }
     var showSetupDialog by remember {
-        mutableStateOf(NovaAccessibilityService.instance == null || !Settings.canDrawOverlays(context))
+        mutableStateOf(!accEnabled || !Settings.canDrawOverlays(context))
     }
     val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(initialOrbGoal) {
+        if (initialOrbGoal.isNotBlank()) {
+            vm.startReActAgent(initialOrbGoal)
+        }
+    }
 
     LaunchedEffect(state.statusMessage) {
         state.statusMessage?.let { msg ->
@@ -92,7 +119,7 @@ private fun NovaTaskApp(vm: NovaViewModel = viewModel()) {
         }
     }
 
-    if (showSetupDialog && (NovaAccessibilityService.instance == null || !Settings.canDrawOverlays(context))) {
+    if (showSetupDialog && (!accEnabled || !Settings.canDrawOverlays(context))) {
         AlertDialog(
             onDismissRequest = { showSetupDialog = false },
             title = { Text("Enable NovaTask Permissions") },
@@ -154,12 +181,6 @@ private fun NovaTaskApp(vm: NovaViewModel = viewModel()) {
                 NavigationBarItem(
                     selected = tab == 2,
                     onClick = { view.playSoundEffect(SoundEffectConstants.CLICK); tab = 2 },
-                    icon = { Icon(Icons.Default.Visibility, null) },
-                    label = { Text("ReAct") }
-                )
-                NavigationBarItem(
-                    selected = tab == 3,
-                    onClick = { view.playSoundEffect(SoundEffectConstants.CLICK); tab = 3 },
                     icon = { Icon(Icons.Default.Settings, null) },
                     label = { Text("Settings") }
                 )
@@ -173,7 +194,11 @@ private fun NovaTaskApp(vm: NovaViewModel = viewModel()) {
                     onSendGoal = { goal -> vm.startReActAgent(goal) },
                     onStopAgent = vm::stopReActAgent,
                     onToggleMute = vm::toggleMute,
-                    onVoiceInput = vm::startVoiceInput
+                    onVoiceInput = vm::startVoiceInput,
+                    onNewChat = vm::newChat,
+                    onSelectSession = vm::selectChatSession,
+                    onDeleteSession = vm::deleteChatSession,
+                    onToggleVision = vm::toggleVisionScreenshots
                 )
                 1 -> WorkflowsScreen(
                     workflows = state.savedWorkflows,
@@ -182,12 +207,6 @@ private fun NovaTaskApp(vm: NovaViewModel = viewModel()) {
                         vm.startReActAgent(goal)
                     },
                     onDeleteWorkflow = vm::deleteWorkflow
-                )
-                2 -> AgentScreen(
-                    state = state,
-                    initialGoal = state.agentGoal,
-                    onStartAgent = { goal -> vm.startReActAgent(goal) },
-                    onStopAgent = vm::stopReActAgent
                 )
                 else -> SettingsScreen(
                     state = state,
