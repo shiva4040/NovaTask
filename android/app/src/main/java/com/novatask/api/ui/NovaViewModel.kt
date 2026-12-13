@@ -7,9 +7,12 @@ import com.novatask.api.data.AppSettings
 import com.novatask.api.data.NovaApiClient
 import com.novatask.api.data.PlanPreview
 import com.novatask.api.data.ReActTurn
+import com.novatask.api.data.SavedWorkflow
 import com.novatask.api.data.SettingsStore
 import com.novatask.api.data.TaskDto
+import com.novatask.api.data.WorkflowStore
 import com.novatask.api.service.NovaAccessibilityService
+import com.novatask.api.voice.NovaVoiceManager
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,11 +21,23 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+data class NovaChatMessage(
+    val id: String,
+    val isUser: Boolean,
+    val text: String,
+    val stepTag: String? = null
+)
+
 data class NovaUiState(
     val settings: AppSettings = AppSettings(),
     val connectionStatus: String = "Not tested",
     val isConnected: Boolean = false,
     val tasks: List<TaskDto> = emptyList(),
+    val savedWorkflows: List<SavedWorkflow> = emptyList(),
+    val chatMessages: List<NovaChatMessage> = emptyList(),
+    val isMuted: Boolean = false,
+    val isListening: Boolean = false,
+    val liveTranscript: String = "",
     val isLoading: Boolean = false,
     val statusMessage: String? = null,
     val planPreview: PlanPreview? = null,
@@ -33,10 +48,17 @@ data class NovaUiState(
 
 class NovaViewModel(app: Application) : AndroidViewModel(app) {
     private val store = SettingsStore(app)
+    private val workflowStore = WorkflowStore(app)
     private val api = NovaApiClient()
+    private val voice = NovaVoiceManager(app)
     private var agentJob: Job? = null
 
-    private val _state = MutableStateFlow(NovaUiState(settings = store.load()))
+    private val _state = MutableStateFlow(
+        NovaUiState(
+            settings = store.load(),
+            savedWorkflows = workflowStore.loadAll()
+        )
+    )
     val state: StateFlow<NovaUiState> = _state.asStateFlow()
 
     init {
@@ -44,10 +66,13 @@ class NovaViewModel(app: Application) : AndroidViewModel(app) {
         _state.update {
             it.copy(
                 settings = loaded,
-                isConnected = loaded.directMode && loaded.geminiApiKey.isNotBlank(),
+                isConnected = loaded.directMode && (loaded.geminiApiKey.isNotBlank() || loaded.openAiApiKey.isNotBlank()),
                 connectionStatus = when {
-                    loaded.directMode && loaded.geminiApiKey.isNotBlank() -> "Direct Gemini • ${loaded.geminiModel}"
-                    loaded.directMode -> "Direct Mode • Add Gemini API Key in API tab"
+                    loaded.directMode && loaded.aiProvider == "gemini" && loaded.geminiApiKey.isNotBlank() ->
+                        "Direct Gemini • ${loaded.geminiModel}"
+                    loaded.directMode && loaded.aiProvider != "gemini" && loaded.openAiApiKey.isNotBlank() ->
+                        "Direct ${loaded.aiProvider.uppercase()} • ${loaded.openAiModel}"
+                    loaded.directMode -> "Add API Key in Settings"
                     else -> "Backend mode • tap Refresh"
                 }
             )
@@ -57,15 +82,60 @@ class NovaViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private fun appendChat(isUser: Boolean, text: String, stepTag: String? = null) {
+        if (text.isBlank()) return
+        _state.update {
+            it.copy(
+                chatMessages = it.chatMessages + NovaChatMessage(
+                    id = "${System.nanoTime()}",
+                    isUser = isUser,
+                    text = text,
+                    stepTag = stepTag
+                )
+            )
+        }
+    }
+
+    fun toggleMute() {
+        val next = !_state.value.isMuted
+        voice.isMuted = next
+        if (next) voice.stopSpeaking()
+        _state.update { it.copy(isMuted = next) }
+    }
+
+    fun startVoiceInput(onPromptReady: (String) -> Unit) {
+        if (_state.value.isListening) {
+            voice.stopListening()
+            _state.update { it.copy(isListening = false) }
+            return
+        }
+        _state.update { it.copy(isListening = true, liveTranscript = "") }
+        voice.startListening(
+            onPartial = { partial ->
+                _state.update { it.copy(liveTranscript = partial) }
+            },
+            onResult = { finalText ->
+                _state.update { it.copy(isListening = false, liveTranscript = "") }
+                if (finalText.isNotBlank()) onPromptReady(finalText)
+            },
+            onError = { err ->
+                _state.update { it.copy(isListening = false, statusMessage = err) }
+            }
+        )
+    }
+
     fun updateSettings(newSettings: AppSettings) {
         store.save(newSettings)
         _state.update {
             it.copy(
                 settings = newSettings,
-                isConnected = newSettings.directMode && newSettings.geminiApiKey.isNotBlank(),
+                isConnected = newSettings.directMode && (newSettings.geminiApiKey.isNotBlank() || newSettings.openAiApiKey.isNotBlank()),
                 connectionStatus = if (newSettings.directMode) {
-                    if (newSettings.geminiApiKey.isNotBlank()) "Direct Gemini • ${newSettings.geminiModel}"
-                    else "Direct Mode • Add Gemini API Key"
+                    if (newSettings.aiProvider == "gemini" && newSettings.geminiApiKey.isNotBlank())
+                        "Direct Gemini • ${newSettings.geminiModel}"
+                    else if (newSettings.aiProvider != "gemini" && newSettings.openAiApiKey.isNotBlank())
+                        "Direct ${newSettings.aiProvider.uppercase()} • ${newSettings.openAiModel}"
+                    else "Add API Key in Settings"
                 } else {
                     "Backend mode"
                 },
@@ -98,12 +168,7 @@ class NovaViewModel(app: Application) : AndroidViewModel(app) {
             _state.update {
                 it.copy(
                     isLoading = false,
-                    isConnected = s.geminiApiKey.isNotBlank(),
-                    connectionStatus = if (s.geminiApiKey.isNotBlank()) {
-                        "Direct Gemini Ready • ${s.geminiModel}"
-                    } else {
-                        "Direct Mode • Paste Gemini API Key in API tab"
-                    }
+                    isConnected = s.geminiApiKey.isNotBlank() || s.openAiApiKey.isNotBlank()
                 )
             }
             return
@@ -126,7 +191,7 @@ class NovaViewModel(app: Application) : AndroidViewModel(app) {
                         it.copy(
                             isLoading = false,
                             isConnected = false,
-                            statusMessage = "Backend unreachable (${err.message}). Switch to Direct Mode."
+                            statusMessage = "Backend unreachable (${err.message})."
                         )
                     }
                 }
@@ -146,9 +211,7 @@ class NovaViewModel(app: Application) : AndroidViewModel(app) {
                             statusMessage = "Plan ready via ${plan.providerUsed}"
                         )
                     }
-                    if (saveImmediately && plan.createdTask != null) {
-                        refreshTasks()
-                    }
+                    if (saveImmediately && plan.createdTask != null) refreshTasks()
                 }
                 .onFailure { err ->
                     _state.update { it.copy(isLoading = false, statusMessage = "Plan error: ${err.message}") }
@@ -180,25 +243,41 @@ class NovaViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun startReActAgent(goal: String, maxSteps: Int = 10) {
-        if (goal.isBlank() || _state.value.isAgentRunning) return
+    fun deleteWorkflow(id: String) {
+        val updated = workflowStore.deleteById(id)
+        _state.update { it.copy(savedWorkflows = updated, statusMessage = "Workflow removed") }
+    }
+
+    fun startReActAgent(goal: String, maxSteps: Int = 25) {
+        val cleanGoal = goal.trim()
+        if (cleanGoal.isBlank() || _state.value.isAgentRunning) return
         val service = NovaAccessibilityService.instance
+        service?.showOrb()
+
+        appendChat(isUser = true, text = cleanGoal)
+        val startMsg = if (service == null) {
+            "Accessibility service is off — running dry-run preview. Enable NovaTask in Accessibility for live screen taps."
+        } else {
+            "Starting: $cleanGoal"
+        }
+        appendChat(isUser = false, text = startMsg, stepTag = "START")
+        voice.speak(startMsg, queue = false)
+
         _state.update {
             it.copy(
                 isAgentRunning = true,
-                agentGoal = goal.trim(),
+                agentGoal = cleanGoal,
                 agentTurns = emptyList(),
-                statusMessage = if (service == null) {
-                    "Tip: Enable NovaTask ReAct Accessibility Service for live taps"
-                } else {
-                    "ReAct agent started..."
-                }
+                statusMessage = null
             )
         }
+
         agentJob = viewModelScope.launch {
             val history = mutableListOf<ReActTurn>()
+            var hadError = false
             for (step in 1..maxSteps) {
                 val svc = NovaAccessibilityService.instance
+                svc?.updateOrbStep("Step $step: Observing...")
                 val snapshot = svc?.captureUiSnapshot()
                 val nodes = snapshot?.nodes ?: emptyList()
                 val uiTree = snapshot?.treeText.orEmpty()
@@ -210,7 +289,7 @@ class NovaViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 val result = api.nextReActStep(
                     settings = _state.value.settings,
-                    goal = goal.trim(),
+                    goal = cleanGoal,
                     stepNumber = step,
                     maxSteps = maxSteps,
                     currentPackage = pkg,
@@ -220,6 +299,7 @@ class NovaViewModel(app: Application) : AndroidViewModel(app) {
                     screenshotBase64 = shot
                 )
                 val turn = result.getOrElse { err ->
+                    hadError = true
                     ReActTurn(
                         step = step,
                         thought = "API call error",
@@ -229,24 +309,52 @@ class NovaViewModel(app: Application) : AndroidViewModel(app) {
                     )
                 }
                 val observation = svc?.executeAction(turn)
-                    ?: "Dry-run (Accessibility Service off): planned '${turn.action}' on '${turn.target}'"
+                    ?: "Dry-run: ${turn.action} '${turn.target.ifBlank { turn.text }}'"
                 val recorded = turn.copy(observation = observation)
                 history.add(recorded)
+
+                val stepText = if (recorded.done) {
+                    recorded.summary.ifBlank { observation }
+                } else {
+                    val tgt = recorded.target.ifBlank { recorded.text }
+                    "Step $step (${recorded.action.uppercase()}): ${tgt.ifBlank { recorded.thought }}"
+                }
+                svc?.updateOrbStep(if (recorded.done) "Done" else stepText.take(36))
+                appendChat(isUser = false, text = stepText, stepTag = if (recorded.done) "DONE" else "STEP $step")
+                voice.speak(stepText, queue = true)
+
                 _state.update { it.copy(agentTurns = history.toList()) }
                 if (recorded.done) break
-                delay(1200)
+                delay(1100)
             }
-            _state.update { it.copy(isAgentRunning = false, statusMessage = "ReAct loop finished") }
+
+            if (!hadError && history.isNotEmpty() && NovaAccessibilityService.instance != null) {
+                val finalSummary = history.lastOrNull()?.summary?.ifBlank { "Completed in ${history.size} steps" }
+                    ?: "Completed"
+                val updated = workflowStore.saveSuccessfulWorkflow(cleanGoal, history.toList(), finalSummary)
+                _state.update { it.copy(savedWorkflows = updated) }
+            }
+
+            NovaAccessibilityService.instance?.updateOrbStep(null)
+            _state.update { it.copy(isAgentRunning = false) }
         }
     }
 
     fun stopReActAgent() {
         agentJob?.cancel()
         agentJob = null
-        _state.update { it.copy(isAgentRunning = false, statusMessage = "ReAct agent stopped") }
+        voice.stopSpeaking()
+        NovaAccessibilityService.instance?.updateOrbStep(null)
+        appendChat(isUser = false, text = "Stopped.", stepTag = "STOP")
+        _state.update { it.copy(isAgentRunning = false, statusMessage = "Stopped") }
     }
 
     fun clearMessage() {
         _state.update { it.copy(statusMessage = null) }
+    }
+
+    override fun onCleared() {
+        voice.release()
+        super.onCleared()
     }
 }

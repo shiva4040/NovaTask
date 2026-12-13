@@ -1,18 +1,32 @@
 package com.novatask.api.ui.screens
 
+import android.view.SoundEffectConstants
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.novatask.api.data.TaskDto
+import androidx.compose.ui.unit.sp
 import com.novatask.api.ui.NovaUiState
 import com.novatask.api.ui.theme.NovaCyan
 import com.novatask.api.ui.theme.NovaGreen
@@ -21,195 +35,247 @@ import com.novatask.api.ui.theme.NovaSurfaceVariant
 @Composable
 fun HomeScreen(
     state: NovaUiState,
-    onRefresh: () -> Unit,
-    onRunTask: (String) -> Unit,
-    onDeleteTask: (String) -> Unit,
-    onOpenPlanner: () -> Unit,
-    onOpenAgent: (String) -> Unit
+    onSendGoal: (String) -> Unit,
+    onStopAgent: () -> Unit,
+    onToggleMute: () -> Unit,
+    onVoiceInput: ((String) -> Unit) -> Unit
 ) {
-    var quickGoal by remember { mutableStateOf("") }
+    val view = LocalView.current
+    var input by remember { mutableStateOf("") }
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(state.liveTranscript) {
+        if (state.isListening && state.liveTranscript.isNotBlank()) {
+            input = state.liveTranscript
+        }
+    }
+
+    LaunchedEffect(state.chatMessages.size) {
+        if (state.chatMessages.isNotEmpty()) {
+            listState.animateScrollToItem(state.chatMessages.lastIndex)
+        }
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(16.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
+        // Minimal NovaTask header
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Column {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(if (state.isConnected) NovaGreen else Color(0xFFF59E0B))
+                )
                 Text(
-                    "NovaTask API",
-                    style = MaterialTheme.typography.headlineSmall,
+                    text = "NovaTask",
+                    style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    state.connectionStatus,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (state.isConnected) NovaGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                    text = if (state.isAgentRunning) "• RUNNING" else "• READY",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (state.isAgentRunning) NovaCyan else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            IconButton(onClick = onRefresh) {
-                Icon(Icons.Default.Refresh, contentDescription = "Refresh")
-            }
-        }
-
-        Spacer(Modifier.height(14.dp))
-
-        Card(
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = NovaSurfaceVariant)
-        ) {
-            Column(Modifier.padding(14.dp)) {
-                Text(
-                    "Quick ReAct Goal",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = NovaCyan
-                )
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = quickGoal,
-                    onValueChange = { quickGoal = it },
-                    placeholder = { Text("e.g. Open Settings and turn on Wi-Fi") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true
-                )
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = {
-                            if (quickGoal.isNotBlank()) onOpenAgent(quickGoal)
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(Icons.Default.PlayArrow, null)
-                        Spacer(Modifier.width(6.dp))
-                        Text("Run ReAct")
-                    }
-                    OutlinedButton(
-                        onClick = onOpenPlanner,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(Icons.Default.AutoAwesome, null)
-                        Spacer(Modifier.width(6.dp))
-                        Text("Plan Task")
-                    }
+            if (state.isAgentRunning) {
+                FilledTonalButton(
+                    onClick = {
+                        view.playSoundEffect(SoundEffectConstants.CLICK)
+                        onStopAgent()
+                    },
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                ) {
+                    Icon(Icons.Default.Stop, contentDescription = "Stop", modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Stop", fontSize = 12.sp)
                 }
             }
         }
 
-        Spacer(Modifier.height(16.dp))
-
-        Text(
-            "Scheduled & Saved Tasks (${state.tasks.size})",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold
-        )
         Spacer(Modifier.height(8.dp))
 
-        if (state.isLoading) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            Spacer(Modifier.height(8.dp))
-        }
-
-        if (state.tasks.isEmpty()) {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        // Chat / Live Step Feed
+        if (state.chatMessages.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center
             ) {
                 Column(
-                    modifier = Modifier.padding(20.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Icon(Icons.Default.CloudQueue, null, tint = NovaCyan)
-                    Spacer(Modifier.height(8.dp))
+                    Icon(
+                        imageVector = Icons.Default.AutoAwesome,
+                        contentDescription = null,
+                        tint = NovaCyan,
+                        modifier = Modifier.size(36.dp)
+                    )
                     Text(
-                        "No API tasks yet. Use Plan Task or Run ReAct above to start.",
-                        style = MaterialTheme.typography.bodyMedium,
+                        text = "How can NovaTask help?",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = state.connectionStatus,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    Spacer(Modifier.height(4.dp))
+                    listOf(
+                        "Open Calculator and type 9",
+                        "Open Settings and check Android version",
+                        "Turn on Wi-Fi in Settings"
+                    ).forEach { suggestion ->
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = NovaSurfaceVariant,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(20.dp))
+                                .border(1.dp, NovaCyan.copy(alpha = 0.25f), RoundedCornerShape(20.dp))
+                                .clickable {
+                                    view.playSoundEffect(SoundEffectConstants.CLICK)
+                                    onSendGoal(suggestion)
+                                }
+                        ) {
+                            Text(
+                                text = suggestion,
+                                fontSize = 13.sp,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
+                            )
+                        }
+                    }
                 }
             }
         } else {
             LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(bottom = 24.dp)
+                state = listState,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(vertical = 8.dp)
             ) {
-                items(state.tasks, key = { it.id }) { task ->
-                    TaskCard(
-                        task = task,
-                        onRun = { onRunTask(task.id) },
-                        onDelete = { onDeleteTask(task.id) },
-                        onRunReAct = { onOpenAgent(task.sourcePrompt.ifBlank { task.title }) }
-                    )
+                items(state.chatMessages, key = { it.id }) { msg ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = if (msg.isUser) Arrangement.End else Arrangement.Start
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = if (msg.isUser) MaterialTheme.colorScheme.primaryContainer else NovaSurfaceVariant,
+                            modifier = Modifier.widthIn(max = 310.dp)
+                        ) {
+                            Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                                if (!msg.isUser && !msg.stepTag.isNullOrBlank()) {
+                                    Text(
+                                        text = msg.stepTag,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = NovaCyan
+                                    )
+                                    Spacer(Modifier.height(2.dp))
+                                }
+                                Text(text = msg.text, fontSize = 14.sp)
+                            }
+                        }
+                    }
                 }
             }
         }
-    }
-}
 
-@Composable
-private fun TaskCard(
-    task: TaskDto,
-    onRun: () -> Unit,
-    onDelete: () -> Unit,
-    onRunReAct: () -> Unit
-) {
-    Card(
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-    ) {
-        Column(Modifier.padding(14.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(task.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                    if (task.description.isNotBlank()) {
-                        Text(
-                            task.description,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                AssistChip(
-                    onClick = {},
-                    label = { Text(task.status.uppercase()) }
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "${task.steps.size} steps • repeat: ${task.repeatRule}",
-                style = MaterialTheme.typography.labelSmall,
-                color = NovaCyan
+        Spacer(Modifier.height(8.dp))
+
+        // Minimal Chatbot Input Bar: Text + Mute + Voice Mic + Send (all with click sound)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            OutlinedTextField(
+                value = input,
+                onValueChange = { input = it },
+                placeholder = {
+                    Text(
+                        if (state.isListening) "Listening..." else "Ask NovaTask anything...",
+                        fontSize = 13.5.sp
+                    )
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(24.dp),
+                modifier = Modifier.weight(1f)
             )
-            task.steps.take(4).forEach { step ->
-                Text(
-                    "  • [${step.actionType}] ${step.title} (${step.status})",
-                    style = MaterialTheme.typography.bodySmall
+
+            IconButton(
+                onClick = {
+                    view.playSoundEffect(SoundEffectConstants.CLICK)
+                    onToggleMute()
+                },
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(CircleShape)
+                    .background(if (state.isMuted) Color(0xFFEF4444).copy(alpha = 0.2f) else NovaSurfaceVariant)
+            ) {
+                Icon(
+                    imageVector = if (state.isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                    contentDescription = if (state.isMuted) "Unmute voice" else "Mute voice",
+                    tint = if (state.isMuted) Color(0xFFEF4444) else MaterialTheme.colorScheme.onSurface
                 )
             }
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledTonalButton(onClick = onRun) {
-                    Icon(Icons.Default.Bolt, null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Run API")
-                }
-                OutlinedButton(onClick = onRunReAct) {
-                    Icon(Icons.Default.Visibility, null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("ReAct")
-                }
-                Spacer(Modifier.weight(1f))
-                IconButton(onClick = onDelete) {
-                    Icon(Icons.Default.DeleteOutline, contentDescription = "Delete")
-                }
+
+            IconButton(
+                onClick = {
+                    view.playSoundEffect(SoundEffectConstants.CLICK)
+                    onVoiceInput { spoken ->
+                        input = ""
+                        onSendGoal(spoken)
+                    }
+                },
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(CircleShape)
+                    .background(if (state.isListening) Color(0xFFEF4444) else NovaSurfaceVariant)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Mic,
+                    contentDescription = "Voice chat",
+                    tint = if (state.isListening) Color.White else NovaCyan
+                )
+            }
+
+            IconButton(
+                enabled = input.isNotBlank() && !state.isAgentRunning,
+                onClick = {
+                    view.playSoundEffect(SoundEffectConstants.CLICK)
+                    val goal = input.trim()
+                    if (goal.isNotEmpty()) {
+                        input = ""
+                        onSendGoal(goal)
+                    }
+                },
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary)
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.Send,
+                    contentDescription = "Send",
+                    tint = MaterialTheme.colorScheme.onPrimary
+                )
             }
         }
     }

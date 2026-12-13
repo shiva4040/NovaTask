@@ -1,17 +1,22 @@
 package com.novatask.api
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.SoundEffectConstants
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Visibility
@@ -19,20 +24,27 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.novatask.api.service.NovaAccessibilityService
 import com.novatask.api.ui.NovaViewModel
 import com.novatask.api.ui.screens.AgentScreen
 import com.novatask.api.ui.screens.HomeScreen
-import com.novatask.api.ui.screens.PlannerScreen
 import com.novatask.api.ui.screens.SettingsScreen
+import com.novatask.api.ui.screens.WorkflowsScreen
 import com.novatask.api.ui.theme.NovaTaskTheme
 import com.novatask.api.update.AutoUpdatePromptDialog
 
 class MainActivity : ComponentActivity() {
+    private val permissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {}
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        requestPermissionsIfNeeded()
         setContent {
             NovaTaskTheme {
                 NovaTaskApp()
@@ -40,15 +52,37 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onResume() {
+        super.onResume()
+        NovaAccessibilityService.instance?.showOrb()
+    }
+
+    private fun requestPermissionsIfNeeded() {
+        val needed = mutableListOf<String>()
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.RECORD_AUDIO)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            needed.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        if (needed.isNotEmpty()) {
+            permissionLauncher.launch(needed.toTypedArray())
+        }
+    }
 }
 
 @Composable
 private fun NovaTaskApp(vm: NovaViewModel = viewModel()) {
     val context = LocalContext.current
+    val view = LocalView.current
     val state by vm.state.collectAsState()
     var tab by remember { mutableIntStateOf(0) }
-    var pendingGoal by remember { mutableStateOf("") }
-    var showAccessibilityDialog by remember { mutableStateOf(NovaAccessibilityService.instance == null) }
+    var showSetupDialog by remember {
+        mutableStateOf(NovaAccessibilityService.instance == null || !Settings.canDrawOverlays(context))
+    }
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(state.statusMessage) {
@@ -58,39 +92,44 @@ private fun NovaTaskApp(vm: NovaViewModel = viewModel()) {
         }
     }
 
-    if (showAccessibilityDialog && NovaAccessibilityService.instance == null) {
+    if (showSetupDialog && (NovaAccessibilityService.instance == null || !Settings.canDrawOverlays(context))) {
         AlertDialog(
-            onDismissRequest = { showAccessibilityDialog = false },
-            title = { Text("Accessibility Permission Required") },
+            onDismissRequest = { showSetupDialog = false },
+            title = { Text("Enable NovaTask Permissions") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Live ReAct actions (tap, swipe, type, open apps) ke liye NovaTask ReAct Screen Agent ON karna zaroori hai.")
-                    Text("Android 13/14/15 par pehle App Info → ⋮ (3 dots) → Allow restricted settings tap karein, phir Accessibility ON karein.")
+                    Text("Live ReAct actions aur floating orb ke liye Accessibility aur Display-over-other-apps ON karein.")
                     Button(
                         onClick = {
-                            val intent = Intent(
-                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                Uri.parse("package:${context.packageName}")
-                            )
-                            context.startActivity(intent)
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("1. Open App Info (Allow Restricted)")
-                    }
-                    OutlinedButton(
-                        onClick = {
+                            view.playSoundEffect(SoundEffectConstants.CLICK)
                             context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("2. Open Accessibility Settings")
+                        Text("1. Enable Accessibility")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            view.playSoundEffect(SoundEffectConstants.CLICK)
+                            context.startActivity(
+                                Intent(
+                                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                    Uri.parse("package:${context.packageName}")
+                                )
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("2. Allow Floating Orb Overlay")
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showAccessibilityDialog = false }) {
-                    Text("Done / Later")
+                TextButton(onClick = {
+                    view.playSoundEffect(SoundEffectConstants.CLICK)
+                    showSetupDialog = false
+                }) {
+                    Text("Done")
                 }
             }
         )
@@ -102,55 +141,55 @@ private fun NovaTaskApp(vm: NovaViewModel = viewModel()) {
             NavigationBar {
                 NavigationBarItem(
                     selected = tab == 0,
-                    onClick = { tab = 0 },
+                    onClick = { view.playSoundEffect(SoundEffectConstants.CLICK); tab = 0 },
                     icon = { Icon(Icons.Default.Home, null) },
-                    label = { Text("Tasks") }
+                    label = { Text("Chat") }
                 )
                 NavigationBarItem(
                     selected = tab == 1,
-                    onClick = { tab = 1 },
-                    icon = { Icon(Icons.Default.AutoAwesome, null) },
-                    label = { Text("Planner") }
+                    onClick = { view.playSoundEffect(SoundEffectConstants.CLICK); tab = 1 },
+                    icon = { Icon(Icons.Default.AccountTree, null) },
+                    label = { Text("Workflows") }
                 )
                 NavigationBarItem(
                     selected = tab == 2,
-                    onClick = { tab = 2 },
+                    onClick = { view.playSoundEffect(SoundEffectConstants.CLICK); tab = 2 },
                     icon = { Icon(Icons.Default.Visibility, null) },
                     label = { Text("ReAct") }
                 )
                 NavigationBarItem(
                     selected = tab == 3,
-                    onClick = { tab = 3 },
+                    onClick = { view.playSoundEffect(SoundEffectConstants.CLICK); tab = 3 },
                     icon = { Icon(Icons.Default.Settings, null) },
-                    label = { Text("API") }
+                    label = { Text("Settings") }
                 )
             }
         }
-    ) { padding ->
-        Surface(modifier = Modifier.padding(padding)) {
+    ) { innerPadding ->
+        Column(modifier = Modifier.padding(innerPadding)) {
             when (tab) {
                 0 -> HomeScreen(
                     state = state,
-                    onRefresh = vm::refreshTasks,
-                    onRunTask = vm::runTask,
-                    onDeleteTask = vm::deleteTask,
-                    onOpenPlanner = { tab = 1 },
-                    onOpenAgent = { goal ->
-                        pendingGoal = goal
-                        tab = 2
-                    }
+                    onSendGoal = { goal -> vm.startReActAgent(goal) },
+                    onStopAgent = vm::stopReActAgent,
+                    onToggleMute = vm::toggleMute,
+                    onVoiceInput = vm::startVoiceInput
                 )
-                1 -> PlannerScreen(
-                    state = state,
-                    onGeneratePlan = vm::generatePlan
+                1 -> WorkflowsScreen(
+                    workflows = state.savedWorkflows,
+                    onRunWorkflow = { goal ->
+                        tab = 0
+                        vm.startReActAgent(goal)
+                    },
+                    onDeleteWorkflow = vm::deleteWorkflow
                 )
                 2 -> AgentScreen(
                     state = state,
-                    initialGoal = pendingGoal,
-                    onStartAgent = { g -> vm.startReActAgent(g) },
+                    initialGoal = state.agentGoal,
+                    onStartAgent = { goal -> vm.startReActAgent(goal) },
                     onStopAgent = vm::stopReActAgent
                 )
-                3 -> SettingsScreen(
+                else -> SettingsScreen(
                     state = state,
                     onSave = vm::updateSettings,
                     onTestConnection = vm::testConnection

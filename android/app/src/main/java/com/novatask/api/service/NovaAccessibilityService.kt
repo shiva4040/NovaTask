@@ -24,10 +24,20 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 class NovaAccessibilityService : AccessibilityService() {
 
     private var lastSnapshotNodes: List<AccessibilityNodeInfo> = emptyList()
+    private var orbOverlay: NovaOrbOverlay? = null
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        orbOverlay = NovaOrbOverlay(this).also { it.show() }
+    }
+
+    fun showOrb() {
+        orbOverlay?.show()
+    }
+
+    fun updateOrbStep(label: String?) {
+        orbOverlay?.updateStep(label)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -37,6 +47,8 @@ class NovaAccessibilityService : AccessibilityService() {
     override fun onInterrupt() {}
 
     override fun onDestroy() {
+        orbOverlay?.hide()
+        orbOverlay = null
         instance = null
         lastSnapshotNodes = emptyList()
         super.onDestroy()
@@ -134,12 +146,14 @@ class NovaAccessibilityService : AccessibilityService() {
 
     suspend fun captureScreenshotBase64(): String? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        orbOverlay?.setVisibleForCapture(false)
         return suspendCancellableCoroutine { cont ->
             takeScreenshot(
                 Display.DEFAULT_DISPLAY,
                 mainExecutor,
                 object : TakeScreenshotCallback {
                     override fun onSuccess(result: ScreenshotResult) {
+                        orbOverlay?.setVisibleForCapture(true)
                         val bmp = Bitmap.wrapHardwareBuffer(result.hardwareBuffer, result.colorSpace)
                         val software = bmp?.copy(Bitmap.Config.ARGB_8888, false)
                         result.hardwareBuffer.close()
@@ -158,6 +172,7 @@ class NovaAccessibilityService : AccessibilityService() {
                     }
 
                     override fun onFailure(errorCode: Int) {
+                        orbOverlay?.setVisibleForCapture(true)
                         if (cont.isActive) cont.resume(null)
                     }
                 }
