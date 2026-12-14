@@ -29,17 +29,23 @@ object SherpaOnnxBridge {
     @Volatile
     private var kwsStream: OnlineStream? = null
 
+    @Volatile
+    var lastInitError: String? = null
+        private set
+
     fun hasBundledModels(context: Context): Boolean {
-        return runCatching {
+        return try {
             val files = context.assets.list(KWS_DIR).orEmpty()
             files.any { it.endsWith(".onnx", ignoreCase = true) }
-        }.getOrDefault(false)
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     @Synchronized
     fun initKeywordSpotter(context: Context): Boolean {
         if (kws != null) return true
-        return runCatching {
+        return try {
             val cfg = KeywordSpotterConfig(
                 featConfig = FeatureConfig(sampleRate = 16000, featureDim = 80),
                 modelConfig = OnlineModelConfig(
@@ -49,7 +55,7 @@ object SherpaOnnxBridge {
                         joiner = "$KWS_DIR/joiner-epoch-12-avg-2-chunk-16-left-64.int8.onnx"
                     ),
                     tokens = "$KWS_DIR/tokens.txt",
-                    numThreads = 2,
+                    numThreads = 4,
                     modelType = "zipformer2"
                 ),
                 keywordsFile = "$KWS_DIR/keywords.txt"
@@ -57,15 +63,21 @@ object SherpaOnnxBridge {
             val spotter = KeywordSpotter(context.assets, cfg)
             kws = spotter
             kwsStream = spotter.createStream()
+            lastInitError = null
             true
-        }.getOrDefault(false)
+        } catch (t: Throwable) {
+            lastInitError = t.message ?: t.javaClass.simpleName
+            kws = null
+            kwsStream = null
+            false
+        }
     }
 
     @Synchronized
     fun detectKeyword(pcm: ShortArray, sampleRate: Int = 16000): String? {
         val spotter = kws ?: return null
         val stream = kwsStream ?: return null
-        return runCatching {
+        return try {
             val floats = FloatArray(pcm.size) { i -> pcm[i] / 32768.0f }
             stream.acceptWaveform(floats, sampleRate)
             while (spotter.isReady(stream)) {
@@ -78,7 +90,10 @@ object SherpaOnnxBridge {
             } else {
                 null
             }
-        }.getOrNull()
+        } catch (_: Throwable) {
+            runCatching { spotter.reset(stream) }
+            null
+        }
     }
 
     fun computeRms(pcm: ShortArray, length: Int = pcm.size): Float {

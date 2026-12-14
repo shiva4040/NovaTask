@@ -13,11 +13,17 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.novatask.api.MainActivity
 import com.novatask.api.service.NovaAgentRunner
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -30,11 +36,12 @@ import kotlinx.coroutines.launch
 
 /**
  * Lightweight always-listening offline foreground service (microphone type).
- * Uses energy VAD so speaker embedding inference only runs during active speech.
+ * Uses bounded pre-allocated PCM buffers + VAD so memory stays flat and never OOMs.
  */
 class OfflineWakeWordService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var listenJob: Job? = null
     private lateinit var voiceprintStore: EncryptedVoiceprintStore
     private lateinit var stateMachine: VoiceGateStateMachine
@@ -48,6 +55,11 @@ class OfflineWakeWordService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
         if (intent?.action == ACTION_BIOMETRIC_UNLOCK) {
             stateMachine.onEvent(VoiceGateEvent.BiometricManualUnlock)
             _gateState.value = stateMachine.state
@@ -55,10 +67,15 @@ class OfflineWakeWordService : Service() {
         }
 
         val notification = buildForegroundNotification("Listening offline for \"Hey Nova\"")
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
-        } else {
-            startForeground(NOTIF_ID, notification)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+            } else {
+                startForeground(NOTIF_ID, notification)
+            }
+        } catch (_: Throwable) {
+            stopSelf()
+            return START_NOT_STICKY
         }
 
         startListeningLoop()
@@ -80,7 +97,7 @@ class OfflineWakeWordService : Service() {
                 AudioFormat.ENCODING_PCM_16BIT
             ).coerceAtLeast(sampleRate * 2)
 
-            val recorder = runCatching {
+            val recorder = try {
                 AudioRecord(
                     MediaRecorder.AudioSource.VOICE_RECOGNITION,
                     sampleRate,
@@ -88,15 +105,20 @@ class OfflineWakeWordService : Service() {
                     AudioFormat.ENCODING_PCM_16BIT,
                     minBuf
                 )
-            }.getOrNull() ?: return@launch
+            } catch (_: Throwable) {
+                null
+            } ?: return@launch
 
             if (recorder.state != AudioRecord.STATE_INITIALIZED) {
-                recorder.release()
+                runCatching { recorder.release() }
                 return@launch
             }
 
+            // Bounded pre-allocated 4s buffer (zero ArrayList<Short> boxing / OOM risk)
+            val maxUtteranceSamples = sampleRate * 4
+            val utteranceBuf = ShortArray(maxUtteranceSamples)
+            var utteranceLen = 0
             val frameBuf = ShortArray(1600) // 100ms frames
-            val utteranceBuf = ArrayList<Short>(sampleRate * 3)
             var silenceFrames = 0
 
             runCatching { recorder.startRecording() }
@@ -107,54 +129,125 @@ class OfflineWakeWordService : Service() {
 
                     val speechNow = SherpaOnnxBridge.isSpeechActive(frameBuf, read)
                     if (speechNow) {
-                        for (i in 0 until read) utteranceBuf.add(frameBuf[i])
+                        val copyLen = read.coerceAtMost(maxUtteranceSamples - utteranceLen)
+                        if (copyLen > 0) {
+                            System.arraycopy(frameBuf, 0, utteranceBuf, utteranceLen, copyLen)
+                            utteranceLen += copyLen
+                        }
                         silenceFrames = 0
-                    } else if (utteranceBuf.isNotEmpty()) {
+                        if (utteranceLen >= maxUtteranceSamples) {
+                            val pcm = utteranceBuf.copyOf(utteranceLen)
+                            utteranceLen = 0
+                            processUtterance(pcm, sampleRate)
+                        }
+                    } else if (utteranceLen > 0) {
                         silenceFrames++
                         if (silenceFrames >= 6) {
-                            val pcm = utteranceBuf.toShortArray()
-                            utteranceBuf.clear()
+                            val pcm = utteranceBuf.copyOf(utteranceLen)
+                            utteranceLen = 0
                             silenceFrames = 0
                             processUtterance(pcm, sampleRate)
                         }
                     }
                 }
+            } catch (c: CancellationException) {
+                throw c
+            } catch (_: Throwable) {
+                // Prevent background crash on audio hardware glitches
             } finally {
                 runCatching { recorder.stop() }
-                recorder.release()
+                runCatching { recorder.release() }
             }
         }
     }
 
     private fun processUtterance(pcm: ShortArray, sampleRate: Int) {
-        val durationMs = (pcm.size * 1000L) / sampleRate
-        val enrolledAvg = voiceprintStore.loadAverageEmbedding()
-        if (enrolledAvg.isEmpty()) return
+        try {
+            val durationMs = (pcm.size * 1000L) / sampleRate
+            val enrolledAvg = voiceprintStore.loadAverageEmbedding()
+            if (enrolledAvg.isEmpty()) return
 
-        stateMachine.threshold = voiceprintStore.getThreshold()
-        val emb = SherpaOnnxBridge.extractSpeakerEmbedding(pcm)
-        val score = SpeakerMath.cosineSimilarity(emb, enrolledAvg)
-        val accepted = score >= stateMachine.threshold && durationMs >= stateMachine.minSpeechDurationMs
+            stateMachine.threshold = voiceprintStore.getThreshold()
+            val emb = SherpaOnnxBridge.extractSpeakerEmbedding(pcm)
+            val score = SpeakerMath.cosineSimilarity(emb, enrolledAvg)
+            val accepted = score >= stateMachine.threshold && durationMs >= stateMachine.minSpeechDurationMs
 
-        voiceprintStore.appendScoreLog(score, accepted, stateMachine.state.name)
+            voiceprintStore.appendScoreLog(score, accepted, stateMachine.state.name)
 
-        val keyword = SherpaOnnxBridge.detectKeyword(pcm, sampleRate).orEmpty()
-        val effect = when {
-            keyword.contains("DISCONNECT", ignoreCase = true) ||
-                keyword.contains("BAND_KARO", ignoreCase = true) ->
-                stateMachine.onEvent(VoiceGateEvent.DisconnectPhraseDetected(keyword, score, durationMs))
-            keyword.contains("HEY_NOVA", ignoreCase = true) || !SherpaOnnxBridge.hasBundledModels(applicationContext) ->
-                stateMachine.onEvent(VoiceGateEvent.WakeWordDetected(score, durationMs))
-            else -> VoiceGateEffect.None
+            val keyword = SherpaOnnxBridge.detectKeyword(pcm, sampleRate).orEmpty()
+            val effect = when {
+                keyword.contains("DISCONNECT", ignoreCase = true) ||
+                    keyword.contains("BAND_KARO", ignoreCase = true) ->
+                    stateMachine.onEvent(VoiceGateEvent.DisconnectPhraseDetected(keyword, score, durationMs))
+                stateMachine.state == VoiceGateState.LISTENING_FOR_COMMAND -> {
+                    if (accepted) {
+                        captureAndRunCommand()
+                    }
+                    VoiceGateEffect.None
+                }
+                keyword.contains("HEY_NOVA", ignoreCase = true) ||
+                    SherpaOnnxBridge.lastInitError != null ||
+                    !SherpaOnnxBridge.hasBundledModels(applicationContext) ->
+                    stateMachine.onEvent(VoiceGateEvent.WakeWordDetected(score, durationMs))
+                else -> VoiceGateEffect.None
+            }
+            _gateState.value = stateMachine.state
+
+            when (effect) {
+                is VoiceGateEffect.Activated -> {
+                    updateForegroundText("Owner verified • Listening for command")
+                    NovaAgentRunner.get(applicationContext).speakDirect("Yes?", queue = false)
+                    captureAndRunCommand()
+                }
+                is VoiceGateEffect.Disconnected -> {
+                    updateForegroundText("Disconnected by owner")
+                    NovaAgentRunner.get(applicationContext).speakDirect("Disconnected.", queue = false)
+                }
+                is VoiceGateEffect.ForwardCommand -> NovaAgentRunner.get(applicationContext).startTask(effect.text)
+                is VoiceGateEffect.TriggerManualUnlockFallback -> showBiometricFallbackNotification()
+                is VoiceGateEffect.SilentlyIgnored, VoiceGateEffect.None -> Unit
+            }
+        } catch (_: Throwable) {
+            // Keep service alive cleanly
         }
-        _gateState.value = stateMachine.state
+    }
 
-        when (effect) {
-            is VoiceGateEffect.Activated -> updateForegroundText("Owner verified • Ready for command")
-            is VoiceGateEffect.Disconnected -> updateForegroundText("Disconnected by owner")
-            is VoiceGateEffect.ForwardCommand -> NovaAgentRunner.get(applicationContext).startTask(effect.text)
-            is VoiceGateEffect.TriggerManualUnlockFallback -> showBiometricFallbackNotification()
-            is VoiceGateEffect.SilentlyIgnored, VoiceGateEffect.None -> Unit
+    private fun captureAndRunCommand() {
+        mainHandler.post {
+            try {
+                if (!SpeechRecognizer.isRecognitionAvailable(applicationContext)) return@post
+                val sr = SpeechRecognizer.createSpeechRecognizer(applicationContext)
+                sr.setRecognitionListener(object : RecognitionListener {
+                    override fun onReadyForSpeech(params: android.os.Bundle?) {}
+                    override fun onBeginningOfSpeech() {}
+                    override fun onRmsChanged(rmsdB: Float) {}
+                    override fun onBufferReceived(buffer: ByteArray?) {}
+                    override fun onEndOfSpeech() {}
+                    override fun onError(error: Int) { runCatching { sr.destroy() } }
+                    override fun onResults(results: android.os.Bundle?) {
+                        val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty().trim()
+                        runCatching { sr.destroy() }
+                        if (spoken.isNotEmpty()) {
+                            if (SpeakerMath.isDisconnectPhrase(spoken)) {
+                                stateMachine.onEvent(VoiceGateEvent.DisconnectPhraseDetected(spoken, 1.0f, 1500L))
+                                _gateState.value = stateMachine.state
+                                updateForegroundText("Disconnected by owner")
+                            } else {
+                                NovaAgentRunner.get(applicationContext).startTask(spoken)
+                            }
+                        }
+                    }
+                    override fun onPartialResults(partialResults: android.os.Bundle?) {}
+                    override fun onEvent(eventType: Int, params: android.os.Bundle?) {}
+                })
+                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
+                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                }
+                sr.startListening(intent)
+            } catch (_: Throwable) {
+            }
         }
     }
 
