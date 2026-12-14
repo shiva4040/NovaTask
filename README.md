@@ -1,4 +1,4 @@
-# NovaTask-API — v1.0.0
+# NovaTask
 
 > **100% API-Driven AI Task Scheduling & Step-Wise Execution Platform (Android + FastAPI)**
 
