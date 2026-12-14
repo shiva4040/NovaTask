@@ -218,6 +218,8 @@ fun SettingsScreen(
         val installedVer = remember { GitHubAutoUpdater.getInstalledVersionName(context) }
         var updateStatus by remember { mutableStateOf("Installed: v$installedVer • Checking GitHub...") }
         var latestApkUrl by remember { mutableStateOf(GitHubAutoUpdater.DEFAULT_APK_URL) }
+        var hasNewerUpdate by remember { mutableStateOf(false) }
+        var remoteVersionName by remember { mutableStateOf("") }
         var downloadProgress by remember { mutableStateOf<Float?>(null) }
         var downloadedApk by remember {
             mutableStateOf(
@@ -230,9 +232,11 @@ fun SettingsScreen(
             val cachedVer = downloadedApk?.takeIf { it.exists() }?.let { GitHubAutoUpdater.getApkVersionName(context, it) }
             if (res != null) {
                 latestApkUrl = res.apkUrl
+                hasNewerUpdate = res.isNewer
+                remoteVersionName = res.versionName
                 if (res.isNewer) {
                     val noteSummary = res.notes.trim().take(240)
-                    val dlLine = if (!cachedVer.isNullOrBlank()) "\nDownloaded APK: v$cachedVer (tap Install)" else ""
+                    val dlLine = if (cachedVer == res.versionName) "\nDownloaded APK: v$cachedVer (ready to install)" else ""
                     updateStatus = "Update available: ${res.tagName} (Installed: v$installedVer)$dlLine" +
                         if (noteSummary.isNotBlank()) "\n$noteSummary" else ""
                 } else {
@@ -241,8 +245,8 @@ fun SettingsScreen(
                         if (installedNotes.isNotBlank()) "\n$installedNotes" else ""
                 }
             } else {
-                updateStatus = "Installed: v$installedVer" +
-                    if (!cachedVer.isNullOrBlank()) " • Downloaded APK: v$cachedVer" else ""
+                hasNewerUpdate = false
+                updateStatus = "Installed: v$installedVer"
             }
         }
 
@@ -267,7 +271,19 @@ fun SettingsScreen(
             ) {
                 Text("Check Update")
             }
-            if (downloadedApk?.exists() == true && downloadProgress == null) {
+            val cachedVer = downloadedApk?.takeIf { it.exists() }?.let { GitHubAutoUpdater.getApkVersionName(context, it) }
+            val matchingApkReady = hasNewerUpdate && downloadedApk?.exists() == true &&
+                remoteVersionName.isNotBlank() && cachedVer == remoteVersionName
+
+            if (!hasNewerUpdate) {
+                OutlinedButton(
+                    enabled = false,
+                    onClick = {},
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Up to date")
+                }
+            } else if (matchingApkReady && downloadProgress == null) {
                 Button(
                     onClick = {
                         GitHubAutoUpdater.installApk(context, downloadedApk!!)
@@ -275,7 +291,7 @@ fun SettingsScreen(
                     },
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("Install APK")
+                    Text("Install v$remoteVersionName")
                 }
             } else {
                 Button(
@@ -291,7 +307,7 @@ fun SettingsScreen(
                             dl.fold(
                                 onSuccess = { f ->
                                     downloadedApk = f
-                                    updateStatus = "Downloaded! Launching installer..."
+                                    updateStatus = "Downloaded v$remoteVersionName! Launching installer..."
                                     GitHubAutoUpdater.installApk(context, f)
                                         .onFailure { updateStatus = it.message ?: "Install failed" }
                                 },
@@ -303,7 +319,7 @@ fun SettingsScreen(
                     },
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text(if (downloadProgress != null) "Downloading..." else "Download & Update")
+                    Text(if (downloadProgress != null) "Downloading..." else "Download v$remoteVersionName")
                 }
             }
         }

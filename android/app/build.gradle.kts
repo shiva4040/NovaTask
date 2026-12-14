@@ -21,8 +21,8 @@ android {
         applicationId = "com.novatask.api"
         minSdk = 26
         targetSdk = 35
-        versionCode = 12
-        versionName = "1.9.4"
+        versionCode = 13
+        versionName = "2.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "SEED_GEMINI_KEY", "\"${propOrEmpty("NOVATASK_GEMINI_KEY")}\"")
@@ -76,6 +76,7 @@ dependencies {
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(files("libs/sherpa-onnx-static-link-onnxruntime-2.0.4.aar"))
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
     implementation("androidx.biometric:biometric:1.1.0")
     testImplementation("junit:junit:4.13.2")

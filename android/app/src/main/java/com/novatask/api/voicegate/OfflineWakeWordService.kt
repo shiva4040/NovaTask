@@ -43,6 +43,7 @@ class OfflineWakeWordService : Service() {
         super.onCreate()
         voiceprintStore = EncryptedVoiceprintStore(applicationContext)
         stateMachine = VoiceGateStateMachine(threshold = voiceprintStore.getThreshold())
+        SherpaOnnxBridge.initKeywordSpotter(applicationContext)
         createChannels()
     }
 
@@ -137,14 +138,14 @@ class OfflineWakeWordService : Service() {
 
         voiceprintStore.appendScoreLog(score, accepted, stateMachine.state.name)
 
-        // Note: When Sherpa-ONNX keyword spotter & ASR weights are bundled in assets/sherpa/,
-        // wake/disconnect phrase text is decoded from `pcm` here; without external ONNX weights,
-        // verified owner utterances transition SLEEPING -> LISTENING_FOR_COMMAND safely via score gate.
-        val effect = when (stateMachine.state) {
-            VoiceGateState.SLEEPING, VoiceGateState.DISCONNECTED_BY_USER ->
+        val keyword = SherpaOnnxBridge.detectKeyword(pcm, sampleRate).orEmpty()
+        val effect = when {
+            keyword.contains("DISCONNECT", ignoreCase = true) ||
+                keyword.contains("BAND_KARO", ignoreCase = true) ->
+                stateMachine.onEvent(VoiceGateEvent.DisconnectPhraseDetected(keyword, score, durationMs))
+            keyword.contains("HEY_NOVA", ignoreCase = true) || !SherpaOnnxBridge.hasBundledModels(applicationContext) ->
                 stateMachine.onEvent(VoiceGateEvent.WakeWordDetected(score, durationMs))
-            VoiceGateState.LISTENING_FOR_COMMAND ->
-                stateMachine.onEvent(VoiceGateEvent.WakeWordDetected(score, durationMs))
+            else -> VoiceGateEffect.None
         }
         _gateState.value = stateMachine.state
 

@@ -11,25 +11,35 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.novatask.api.ai.RouterCallLog
+import com.novatask.api.ui.theme.NovaAccent
 import com.novatask.api.ui.theme.NovaBorder
 import com.novatask.api.ui.theme.NovaCyan
 import com.novatask.api.ui.theme.NovaGreen
 import com.novatask.api.ui.theme.NovaSurface
+import com.novatask.api.ui.theme.NovaSurfaceVariant
 import com.novatask.api.voicegate.EncryptedVoiceprintStore
 import com.novatask.api.voicegate.OfflineWakeWordService
 import com.novatask.api.voicegate.SherpaOnnxBridge
@@ -38,12 +48,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val ENROLLMENT_CONDITIONS = listOf(
-    "1. Quiet room — say \"Hey Nova\" + 2 short sentences",
-    "2. Noisy room — say \"Hey Nova\" + a command",
-    "3. Near the phone — normal speaking voice",
-    "4. Arm's length away — clear speaking voice",
-    "5. Soft or tired voice — natural relaxed tone"
+private val VOICE_MATCH_STEPS = listOf(
+    "Say \"Hey Nova\" in a quiet room",
+    "Say \"Hey Nova\" in a noisy room",
+    "Say \"Hey Nova\" near your phone",
+    "Say \"Hey Nova\" from arm's length",
+    "Say \"Hey Nova\" in a soft voice"
 )
 
 @Composable
@@ -60,7 +70,8 @@ fun VoiceSecurityScreen(
     var threshold by remember { mutableFloatStateOf(store.getThreshold()) }
     var scoreLogs by remember { mutableStateOf(store.loadScoreLogs()) }
     var isRecording by remember { mutableStateOf(false) }
-    var enrollStatus by remember { mutableStateOf("Ready for offline enrollment") }
+    var statusText by remember { mutableStateOf("Set up \"Hey Nova\" Voice Match") }
+    var showAdvanced by remember { mutableStateOf(false) }
 
     var ownerCalScores by remember { mutableStateOf<List<Float>>(emptyList()) }
     var otherCalScores by remember { mutableStateOf<List<Float>>(emptyList()) }
@@ -98,57 +109,138 @@ fun VoiceSecurityScreen(
         out.copyOf(offset)
     }
 
+    fun startOfflineGateService() {
+        val svcIntent = Intent(context, OfflineWakeWordService::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            context.startForegroundService(svcIntent)
+        } else {
+            context.startService(svcIntent)
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Offline Voice Gate & Debug", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text("Voice Match (Hey Nova)", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             TextButton(onClick = onBack) { Text("Back") }
         }
 
-        // Permissions & Background Service Card
-        Surface(shape = RoundedCornerShape(16.dp), color = NovaSurface, border = BorderStroke(1.dp, NovaBorder)) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Offline Wake Word Service (${gateState.name})", fontWeight = FontWeight.SemiBold, color = NovaCyan)
+        // Guided "Hey Google"-style Voice Match Wizard Card
+        Surface(shape = RoundedCornerShape(20.dp), color = NovaSurface, border = BorderStroke(1.dp, NovaBorder)) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                val enrolledDone = samples.size >= 5
+                Box(
+                    modifier = Modifier
+                        .size(64.dp)
+                        .clip(CircleShape)
+                        .background(
+                            when {
+                                isRecording -> Color(0xFFEF4444).copy(alpha = 0.2f)
+                                enrolledDone -> NovaGreen.copy(alpha = 0.2f)
+                                else -> NovaAccent.copy(alpha = 0.18f)
+                            }
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (enrolledDone && !isRecording) Icons.Default.CheckCircle else Icons.Default.Mic,
+                        contentDescription = null,
+                        tint = when {
+                            isRecording -> Color(0xFFEF4444)
+                            enrolledDone -> NovaGreen
+                            else -> NovaCyan
+                        },
+                        modifier = Modifier.size(32.dp)
+                    )
+                }
+
                 Text(
-                    "• RECORD_AUDIO + Microphone Foreground Service: keeps \"Hey Nova\" & \"Nova disconnect\" listening 100% offline.\n" +
-                        "• Battery Optimization Exemption: prevents Android from killing the low-power VAD listener.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = if (enrolledDone) "Voice Match Active (${samples.size} samples)" else "Step ${(samples.size + 1).coerceAtMost(5)} of 5",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp
+                )
+                LinearProgressIndicator(
+                    progress = { (samples.size.coerceAtMost(5) / 5f) },
+                    modifier = Modifier.fillMaxWidth()
                 )
                 Text(
-                    text = if (SherpaOnnxBridge.hasBundledModels(context))
-                        "Sherpa-ONNX models detected in assets/sherpa/."
-                    else
-                        "Using on-device spectral VAD + embedding engine (bundle .onnx files in assets/sherpa/ for full Sherpa-ONNX accuracy).",
-                    fontSize = 11.5.sp,
-                    color = MaterialTheme.colorScheme.secondary
+                    text = VOICE_MATCH_STEPS.getOrElse(samples.size) { "You're all set! Say \"Hey Nova\" anytime or \"Nova disconnect\" to pause." },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = NovaCyan
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(statusText, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                     Button(
+                        enabled = !isRecording && hasMicPerm,
                         onClick = {
-                            val svcIntent = Intent(context, OfflineWakeWordService::class.java)
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                                context.startForegroundService(svcIntent)
-                            } else {
-                                context.startService(svcIntent)
+                            scope.launch {
+                                isRecording = true
+                                statusText = "Listening (5s)... speak clearly"
+                                val pcm = recordSamplePcm(5)
+                                if (pcm != null && pcm.isNotEmpty()) {
+                                    val emb = SherpaOnnxBridge.extractSpeakerEmbedding(pcm)
+                                    val label = VOICE_MATCH_STEPS.getOrElse(samples.size) { "Extra sample" }.take(28)
+                                    samples = store.addSample(label, emb)
+                                    if (samples.size >= 5) {
+                                        store.setVoiceGateEnabled(true)
+                                        startOfflineGateService()
+                                        statusText = "Voice Match complete! Offline listener started."
+                                    } else {
+                                        statusText = "Sample ${samples.size} saved. Tap to record next."
+                                    }
+                                } else {
+                                    statusText = "Microphone permission needed."
+                                }
+                                isRecording = false
                             }
                         },
-                        enabled = hasMicPerm && samples.size >= 5,
                         modifier = Modifier.weight(1f)
-                    ) { Text("Start Gate") }
-                    OutlinedButton(
-                        onClick = { context.stopService(Intent(context, OfflineWakeWordService::class.java)) },
-                        modifier = Modifier.weight(1f)
-                    ) { Text("Stop Gate") }
+                    ) {
+                        Text(if (isRecording) "Recording..." else if (enrolledDone) "Add Sample" else "Record")
+                    }
+
+                    if (samples.isNotEmpty()) {
+                        OutlinedButton(
+                            enabled = !isRecording,
+                            onClick = {
+                                store.deleteVoiceprint()
+                                samples = emptyList()
+                                context.stopService(Intent(context, OfflineWakeWordService::class.java))
+                                statusText = "Voiceprint cleared. Record 5 samples to re-enroll."
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Re-enroll") }
+                    }
+                }
+            }
+        }
+
+        // Clean Essential Controls Card
+        Surface(shape = RoundedCornerShape(16.dp), color = NovaSurface, border = BorderStroke(1.dp, NovaBorder)) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column {
+                        Text("Offline Wake Word Gate", fontWeight = FontWeight.SemiBold)
+                        Text("Status: ${gateState.name}", fontSize = 12.sp, color = NovaCyan)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { startOfflineGateService() }, enabled = hasMicPerm && samples.size >= 5) { Text("Start") }
+                        OutlinedButton(onClick = { context.stopService(Intent(context, OfflineWakeWordService::class.java)) }) { Text("Stop") }
+                    }
                 }
                 if (!batteryExempt) {
                     OutlinedButton(
@@ -160,56 +252,7 @@ fun VoiceSecurityScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("Allow Unoptimized Battery Usage") }
                 }
-            }
-        }
-
-        // 5-Sample Owner Enrollment Card
-        Surface(shape = RoundedCornerShape(16.dp), color = NovaSurface, border = BorderStroke(1.dp, NovaBorder)) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                val progress = (samples.size.coerceAtMost(5) / 5f)
-                Text("Owner Voice Enrollment (${samples.size}/5 samples)", fontWeight = FontWeight.SemiBold)
-                LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
-                val nextPrompt = ENROLLMENT_CONDITIONS.getOrElse(samples.size) { "Optional extra sample — say \"Hey Nova\" + free sentence" }
-                Text(nextPrompt, style = MaterialTheme.typography.bodySmall, color = NovaCyan)
-                Text(enrollStatus, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        enabled = !isRecording && hasMicPerm,
-                        onClick = {
-                            scope.launch {
-                                isRecording = true
-                                enrollStatus = "Recording 5 seconds... speak now"
-                                val pcm = recordSamplePcm(5)
-                                if (pcm != null && pcm.isNotEmpty()) {
-                                    val emb = SherpaOnnxBridge.extractSpeakerEmbedding(pcm)
-                                    samples = store.addSample(nextPrompt.take(28), emb)
-                                    enrollStatus = "Sample ${samples.size} encrypted & saved (raw audio discarded)."
-                                } else {
-                                    enrollStatus = "Microphone unavailable."
-                                }
-                                isRecording = false
-                            }
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) { Text(if (samples.size < 5) "Record Sample ${samples.size + 1}" else "Add Sample") }
-
-                    OutlinedButton(
-                        enabled = !isRecording && samples.isNotEmpty(),
-                        onClick = {
-                            store.deleteVoiceprint()
-                            samples = emptyList()
-                            enrollStatus = "Voiceprint deleted."
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) { Text("Delete / Re-enroll") }
-                }
-            }
-        }
-
-        // Threshold Slider & Calibration Tool
-        Surface(shape = RoundedCornerShape(16.dp), color = NovaSurface, border = BorderStroke(1.dp, NovaBorder)) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Verification Threshold: ${"%.2f".format(threshold)}", fontWeight = FontWeight.SemiBold)
+                Text("Match Strictness: ${"%.2f".format(threshold)}", fontSize = 13.sp, fontWeight = FontWeight.Medium)
                 Slider(
                     value = threshold,
                     onValueChange = {
@@ -219,84 +262,96 @@ fun VoiceSecurityScreen(
                     valueRange = 0.40f..0.90f
                 )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Easier to open (0.40)", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("Stricter (0.90)", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Easier to open", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Stricter", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                HorizontalDivider(color = NovaBorder)
-                Text("Calibration Tool", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        enabled = !isRecording && samples.isNotEmpty(),
-                        onClick = {
-                            scope.launch {
-                                isRecording = true
-                                val pcm = recordSamplePcm(3)
-                                if (pcm != null && pcm.isNotEmpty()) {
-                                    val sc = SpeakerMath.cosineSimilarity(SherpaOnnxBridge.extractSpeakerEmbedding(pcm), store.loadAverageEmbedding())
-                                    ownerCalScores = ownerCalScores + sc
-                                }
-                                isRecording = false
-                            }
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) { Text("Owner (${ownerCalScores.size})") }
-                    OutlinedButton(
-                        enabled = !isRecording && samples.isNotEmpty(),
-                        onClick = {
-                            scope.launch {
-                                isRecording = true
-                                val pcm = recordSamplePcm(3)
-                                if (pcm != null && pcm.isNotEmpty()) {
-                                    val sc = SpeakerMath.cosineSimilarity(SherpaOnnxBridge.extractSpeakerEmbedding(pcm), store.loadAverageEmbedding())
-                                    otherCalScores = otherCalScores + sc
-                                }
-                                isRecording = false
-                            }
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) { Text("Other (${otherCalScores.size})") }
-                }
-                if (ownerCalScores.isNotEmpty() && otherCalScores.isNotEmpty()) {
-                    Button(
-                        onClick = {
-                            val cal = SpeakerMath.calibrateThreshold(ownerCalScores, otherCalScores)
-                            threshold = cal.suggestedThreshold
-                            store.setThreshold(threshold)
-                            calSummary = "Suggested: ${cal.suggestedThreshold} (FAR=${"%.0f".format(cal.falseAcceptRate * 100)}%, FRR=${"%.0f".format(cal.falseRejectRate * 100)}%)"
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("Apply Calibrated Threshold") }
-                }
-                if (calSummary.isNotBlank()) Text(calSummary, fontSize = 12.sp, color = NovaGreen)
-                Text(
-                    "Security note: Voice verification reduces unauthorized wake-ups, but a high-quality recording of the owner's voice played back could still fool cosine similarity.",
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
         }
 
-        // Debug Logs: Voice Verification & Multi-API Router Cost
-        Surface(shape = RoundedCornerShape(16.dp), color = NovaSurface, border = BorderStroke(1.dp, NovaBorder)) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Debug: Scores (${scoreLogs.size}) & API Calls (${routerLogs.size})", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                    TextButton(onClick = { scoreLogs = store.loadScoreLogs() }) { Text("Refresh", fontSize = 11.sp) }
+        // Collapsible Advanced Calibration & Debug Logs (keeps main UI clean)
+        TextButton(onClick = { showAdvanced = !showAdvanced }, modifier = Modifier.fillMaxWidth()) {
+            Text(if (showAdvanced) "Hide Advanced Calibration & Debug Logs" else "Show Advanced Calibration & Debug Logs")
+        }
+
+        AnimatedVisibility(visible = showAdvanced) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Surface(shape = RoundedCornerShape(16.dp), color = NovaSurface, border = BorderStroke(1.dp, NovaBorder)) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Calibration Tool", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                enabled = !isRecording && samples.isNotEmpty(),
+                                onClick = {
+                                    scope.launch {
+                                        isRecording = true
+                                        val pcm = recordSamplePcm(3)
+                                        if (pcm != null && pcm.isNotEmpty()) {
+                                            val sc = SpeakerMath.cosineSimilarity(SherpaOnnxBridge.extractSpeakerEmbedding(pcm), store.loadAverageEmbedding())
+                                            ownerCalScores = ownerCalScores + sc
+                                        }
+                                        isRecording = false
+                                    }
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Owner (${ownerCalScores.size})") }
+                            OutlinedButton(
+                                enabled = !isRecording && samples.isNotEmpty(),
+                                onClick = {
+                                    scope.launch {
+                                        isRecording = true
+                                        val pcm = recordSamplePcm(3)
+                                        if (pcm != null && pcm.isNotEmpty()) {
+                                            val sc = SpeakerMath.cosineSimilarity(SherpaOnnxBridge.extractSpeakerEmbedding(pcm), store.loadAverageEmbedding())
+                                            otherCalScores = otherCalScores + sc
+                                        }
+                                        isRecording = false
+                                    }
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Other (${otherCalScores.size})") }
+                        }
+                        if (ownerCalScores.isNotEmpty() && otherCalScores.isNotEmpty()) {
+                            Button(
+                                onClick = {
+                                    val cal = SpeakerMath.calibrateThreshold(ownerCalScores, otherCalScores)
+                                    threshold = cal.suggestedThreshold
+                                    store.setThreshold(threshold)
+                                    calSummary = "Suggested: ${cal.suggestedThreshold} (FAR=${"%.0f".format(cal.falseAcceptRate * 100)}%, FRR=${"%.0f".format(cal.falseRejectRate * 100)}%)"
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Apply Calibrated Threshold") }
+                        }
+                        if (calSummary.isNotBlank()) Text(calSummary, fontSize = 12.sp, color = NovaGreen)
+                        Text(
+                            "Security note: High-quality recorded playback of the owner's voice could still pass cosine similarity.",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
-                scoreLogs.take(8).forEach { log ->
-                    Text(
-                        "${if (log.accepted) "PASS" else "REJECT"} • score=${"%.2f".format(log.score)} • ${log.eventType}",
-                        fontSize = 11.5.sp,
-                        color = if (log.accepted) NovaGreen else MaterialTheme.colorScheme.error
-                    )
-                }
-                if (routerLogs.isNotEmpty()) HorizontalDivider(color = NovaBorder)
-                routerLogs.takeLast(8).forEach { r ->
-                    Text(
-                        "${r.role.name} -> ${r.providerId} (${r.latencyMs}ms, ${r.tokens} tok, $${"%.4f".format(r.costUsd)}) ${if (r.success) "OK" else r.note}",
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+
+                Surface(shape = RoundedCornerShape(16.dp), color = NovaSurface, border = BorderStroke(1.dp, NovaBorder)) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Scores (${scoreLogs.size}) & API Calls (${routerLogs.size})", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                            TextButton(onClick = { scoreLogs = store.loadScoreLogs() }) { Text("Refresh", fontSize = 11.sp) }
+                        }
+                        scoreLogs.take(8).forEach { log ->
+                            Text(
+                                "${if (log.accepted) "PASS" else "REJECT"} • score=${"%.2f".format(log.score)} • ${log.eventType}",
+                                fontSize = 11.5.sp,
+                                color = if (log.accepted) NovaGreen else MaterialTheme.colorScheme.error
+                            )
+                        }
+                        if (routerLogs.isNotEmpty()) HorizontalDivider(color = NovaBorder)
+                        routerLogs.takeLast(8).forEach { r ->
+                            Text(
+                                "${r.role.name} -> ${r.providerId} (${r.latencyMs}ms, ${r.tokens} tok, $${"%.4f".format(r.costUsd)}) ${if (r.success) "OK" else r.note}",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
             }
         }

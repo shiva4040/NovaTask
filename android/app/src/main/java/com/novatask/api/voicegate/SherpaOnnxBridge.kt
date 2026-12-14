@@ -1,30 +1,84 @@
 package com.novatask.api.voicegate
 
 import android.content.Context
+import com.k2fsa.sherpa.onnx.FeatureConfig
+import com.k2fsa.sherpa.onnx.KeywordSpotter
+import com.k2fsa.sherpa.onnx.KeywordSpotterConfig
+import com.k2fsa.sherpa.onnx.OnlineModelConfig
+import com.k2fsa.sherpa.onnx.OnlineStream
+import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.ln
 import kotlin.math.sqrt
 
 /**
- * On-device offline speech/speaker feature bridge.
- *
- * Checks `assets/sherpa/` for bundled Sherpa-ONNX models (`silero_vad.onnx`,
- * keyword spotter, and 3D-Speaker / WeSpeaker `.onnx`). When native Sherpa-ONNX
- * AAR + `.onnx` weights are not yet bundled, provides a deterministic on-device
- * spectral/cepstral 32-dim voiceprint extractor so the enrollment, verification,
- * calibration, and VAD pipeline can run 100% offline with zero network calls.
+ * On-device offline speech/speaker engine powered by Sherpa-ONNX KeywordSpotter
+ * plus lightweight energy VAD and 32-dim spectral speaker embeddings.
  *
  * Replay limitation: Recorded playback of the owner's voice can still score high
  * on cosine similarity; true anti-spoofing requires dedicated liveness hardware/models.
  */
 object SherpaOnnxBridge {
 
+    private const val KWS_DIR = "sherpa/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01-mobile"
+
+    @Volatile
+    private var kws: KeywordSpotter? = null
+
+    @Volatile
+    private var kwsStream: OnlineStream? = null
+
     fun hasBundledModels(context: Context): Boolean {
         return runCatching {
-            val files = context.assets.list("sherpa").orEmpty()
+            val files = context.assets.list(KWS_DIR).orEmpty()
             files.any { it.endsWith(".onnx", ignoreCase = true) }
         }.getOrDefault(false)
+    }
+
+    @Synchronized
+    fun initKeywordSpotter(context: Context): Boolean {
+        if (kws != null) return true
+        return runCatching {
+            val cfg = KeywordSpotterConfig(
+                featConfig = FeatureConfig(sampleRate = 16000, featureDim = 80),
+                modelConfig = OnlineModelConfig(
+                    transducer = OnlineTransducerModelConfig(
+                        encoder = "$KWS_DIR/encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx",
+                        decoder = "$KWS_DIR/decoder-epoch-12-avg-2-chunk-16-left-64.onnx",
+                        joiner = "$KWS_DIR/joiner-epoch-12-avg-2-chunk-16-left-64.int8.onnx"
+                    ),
+                    tokens = "$KWS_DIR/tokens.txt",
+                    numThreads = 2,
+                    modelType = "zipformer2"
+                ),
+                keywordsFile = "$KWS_DIR/keywords.txt"
+            )
+            val spotter = KeywordSpotter(context.assets, cfg)
+            kws = spotter
+            kwsStream = spotter.createStream()
+            true
+        }.getOrDefault(false)
+    }
+
+    @Synchronized
+    fun detectKeyword(pcm: ShortArray, sampleRate: Int = 16000): String? {
+        val spotter = kws ?: return null
+        val stream = kwsStream ?: return null
+        return runCatching {
+            val floats = FloatArray(pcm.size) { i -> pcm[i] / 32768.0f }
+            stream.acceptWaveform(floats, sampleRate)
+            while (spotter.isReady(stream)) {
+                spotter.decode(stream)
+            }
+            val res = spotter.getResult(stream).keyword.trim()
+            if (res.isNotEmpty()) {
+                spotter.reset(stream)
+                res
+            } else {
+                null
+            }
+        }.getOrNull()
     }
 
     fun computeRms(pcm: ShortArray, length: Int = pcm.size): Float {
@@ -41,10 +95,6 @@ object SherpaOnnxBridge {
         return computeRms(pcm, length) >= rmsThreshold
     }
 
-    /**
-     * Extracts a normalized 32-dimensional spectral/zero-crossing speaker embedding
-     * purely on-device from 16 kHz PCM samples.
-     */
     fun extractSpeakerEmbedding(pcm: ShortArray): FloatArray {
         val dim = 32
         if (pcm.isEmpty()) return FloatArray(dim)
