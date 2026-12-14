@@ -69,8 +69,8 @@ class NovaViewModel(app: Application) : AndroidViewModel(app) {
             settings = store.load(),
             savedWorkflows = workflowStore.loadAll(),
             chatSessions = initialSessions,
-            currentSessionId = initialSessions.firstOrNull()?.id ?: "${System.nanoTime()}",
-            chatMessages = initialSessions.firstOrNull()?.messages ?: emptyList()
+            currentSessionId = "${System.nanoTime()}",
+            chatMessages = emptyList()
         )
     )
     val state: StateFlow<NovaUiState> = _state.asStateFlow()

@@ -31,6 +31,7 @@ import android.view.animation.LinearInterpolator
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.novatask.api.MainActivity
+import com.novatask.api.voicegate.SpeakerMath
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
@@ -40,6 +41,9 @@ class NovaOrbOverlay(private val context: Context) {
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val mainHandler = Handler(Looper.getMainLooper())
     private val runner by lazy { NovaAgentRunner.get(context) }
+    private val orbPrefs = context.getSharedPreferences("novatask_orb_prefs", Context.MODE_PRIVATE)
+    private var isDocked = false
+    private val autoDockRunnable = Runnable { dockToNearestEdge() }
 
     private var containerView: LinearLayout? = null
     private var expandedBar: LinearLayout? = null
@@ -166,6 +170,8 @@ class NovaOrbOverlay(private val context: Context) {
                 }
             }
 
+            val savedX = orbPrefs.getInt("orb_x", 0)
+            val savedY = orbPrefs.getInt("orb_y", (28 * density).toInt())
             val params = WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.WRAP_CONTENT,
@@ -176,8 +182,8 @@ class NovaOrbOverlay(private val context: Context) {
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-                x = 0
-                y = (28 * density).toInt()
+                x = savedX
+                y = savedY
             }
 
             attachDragAndClick(orb, params, container)
@@ -192,6 +198,7 @@ class NovaOrbOverlay(private val context: Context) {
                 muteIconView = muteBtn
                 layoutParams = params
                 refreshControlStyles(runner.isMuted.value)
+                scheduleAutoDock()
             }
         }
     }
@@ -215,12 +222,46 @@ class NovaOrbOverlay(private val context: Context) {
         centerPillOrb?.setActive(voiceActive || runner.isRunning.value)
     }
 
+    private fun scheduleAutoDock() {
+        mainHandler.removeCallbacks(autoDockRunnable)
+        if (!voiceActive && !runner.isRunning.value && expandedBar?.visibility != View.VISIBLE) {
+            mainHandler.postDelayed(autoDockRunnable, 5000L)
+        }
+    }
+
+    private fun dockToNearestEdge() {
+        if (voiceActive || runner.isRunning.value || expandedBar?.visibility == View.VISIBLE) return
+        val container = containerView ?: return
+        val params = layoutParams ?: return
+        val halfScreen = context.resources.displayMetrics.widthPixels / 2
+        val targetX = if (params.x >= 0) halfScreen - (24 * context.resources.displayMetrics.density).toInt()
+        else -halfScreen + (24 * context.resources.displayMetrics.density).toInt()
+        params.x = targetX
+        isDocked = true
+        container.alpha = 0.65f
+        runCatching { windowManager.updateViewLayout(container, params) }
+    }
+
+    private fun undockFromEdge() {
+        mainHandler.removeCallbacks(autoDockRunnable)
+        val container = containerView ?: return
+        val params = layoutParams ?: return
+        if (isDocked) {
+            params.x = orbPrefs.getInt("orb_x", 0)
+            params.y = orbPrefs.getInt("orb_y", (28 * context.resources.displayMetrics.density).toInt())
+            isDocked = false
+            container.alpha = 1.0f
+            runCatching { windowManager.updateViewLayout(container, params) }
+        }
+    }
+
     private fun toggleBar(forceShow: Boolean? = null) {
         val bar = expandedBar ?: return
         val showNow = forceShow ?: (bar.visibility != View.VISIBLE)
+        if (showNow) undockFromEdge()
         bar.visibility = if (showNow) View.VISIBLE else View.GONE
         collapsedOrb?.visibility = if (showNow) View.GONE else View.VISIBLE
-        if (showNow) refreshControlStyles(runner.isMuted.value)
+        if (showNow) refreshControlStyles(runner.isMuted.value) else scheduleAutoDock()
     }
 
     private fun startVoiceMode() {
@@ -263,6 +304,17 @@ class NovaOrbOverlay(private val context: Context) {
                 stopVoiceMode()
                 runner.speakDirect("Listening stopped.", queue = false)
                 updateStep("Mic Off")
+            }
+            SpeakerMath.isMutePhrase(text) -> {
+                runner.setMuted(true)
+                refreshControlStyles(true)
+                updateStep("Muted")
+            }
+            SpeakerMath.isUnmutePhrase(text) -> {
+                runner.setMuted(false)
+                refreshControlStyles(false)
+                runner.speakDirect("Unmuted, I am listening.", queue = false)
+                updateStep("Listening")
             }
             lower.contains("end task") || lower.contains("stop task") ||
                 lower.contains("टास्क बंद") || lower.contains("एंड टास्क") || lower == "stop" -> {
@@ -328,6 +380,7 @@ class NovaOrbOverlay(private val context: Context) {
         target.setOnTouchListener { v, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
+                    undockFromEdge()
                     initX = params.x
                     initY = params.y
                     touchX = event.rawX
@@ -345,13 +398,29 @@ class NovaOrbOverlay(private val context: Context) {
                     true
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (!moved) {
+                    if (moved) {
+                        orbPrefs.edit()
+                            .putInt("orb_x", params.x)
+                            .putInt("orb_y", params.y)
+                            .apply()
+                        scheduleAutoDock()
+                    } else {
                         v.playSoundEffect(SoundEffectConstants.CLICK)
                         toggleBar()
                     }
                     true
                 }
                 else -> false
+            }
+        }
+    }
+
+    fun activateFromWakeWord() {
+        mainHandler.post {
+            if (containerView == null) show()
+            toggleBar(true)
+            if (!voiceActive) {
+                startVoiceMode()
             }
         }
     }
@@ -428,42 +497,33 @@ class NovaOrbOverlay(private val context: Context) {
             bgPaint.shader = RadialGradient(cx, cy, r, centerCol, edgeCol, Shader.TileMode.CLAMP)
             canvas.drawCircle(cx, cy, r - 1f, bgPaint)
 
-            val s = r * 0.42f
-            strokePaint.strokeWidth = r * 0.11f
+            val s = r * 0.38f
+            strokePaint.strokeWidth = r * 0.105f
 
             when (type) {
-                IconType.PLUS -> {
-                    canvas.drawLine(cx - s, cy, cx + s, cy, strokePaint)
-                    canvas.drawLine(cx, cy - s, cx, cy + s, strokePaint)
-                }
-                IconType.UPLOAD -> {
-                    rect.set(cx - s * 1.05f, cy - s * 0.85f, cx + s * 1.05f, cy + s * 0.85f)
-                    canvas.drawRoundRect(rect, s * 0.35f, s * 0.35f, strokePaint)
-                    canvas.drawLine(cx, cy + s * 0.45f, cx, cy - s * 0.4f, strokePaint)
-                    val p = Path().apply {
-                        moveTo(cx - s * 0.38f, cy - s * 0.05f)
-                        lineTo(cx, cy - s * 0.44f)
-                        lineTo(cx + s * 0.38f, cy - s * 0.05f)
-                    }
-                    canvas.drawPath(p, strokePaint)
-                }
                 IconType.MIC -> {
-                    rect.set(cx - s * 0.38f, cy - s * 0.9f, cx + s * 0.38f, cy + s * 0.15f)
-                    canvas.drawRoundRect(rect, s * 0.38f, s * 0.38f, strokePaint)
-                    rect.set(cx - s * 0.72f, cy - s * 0.3f, cx + s * 0.72f, cy + s * 0.55f)
+                    // Centered crisp microphone capsule + U-cradle + stand + base
+                    rect.set(cx - s * 0.34f, cy - s * 0.88f, cx + s * 0.34f, cy + s * 0.08f)
+                    canvas.drawRoundRect(rect, s * 0.34f, s * 0.34f, strokePaint)
+                    rect.set(cx - s * 0.66f, cy - s * 0.36f, cx + s * 0.66f, cy + s * 0.44f)
                     canvas.drawArc(rect, 0f, 180f, false, strokePaint)
-                    canvas.drawLine(cx, cy + s * 0.55f, cx, cy + s * 0.9f, strokePaint)
+                    canvas.drawLine(cx, cy + s * 0.44f, cx, cy + s * 0.82f, strokePaint)
+                    canvas.drawLine(cx - s * 0.36f, cy + s * 0.82f, cx + s * 0.36f, cy + s * 0.82f, strokePaint)
                 }
                 IconType.MUTE -> {
-                    canvas.drawLine(cx - s * 0.65f, cy - s * 0.65f, cx + s * 0.65f, cy + s * 0.65f, strokePaint)
-                    rect.set(cx - s * 0.36f, cy - s * 0.85f, cx + s * 0.36f, cy + s * 0.12f)
-                    canvas.drawRoundRect(rect, s * 0.36f, s * 0.36f, strokePaint)
+                    // Centered microphone with clean diagonal slash
+                    rect.set(cx - s * 0.32f, cy - s * 0.82f, cx + s * 0.32f, cy + s * 0.08f)
+                    canvas.drawRoundRect(rect, s * 0.32f, s * 0.32f, strokePaint)
+                    rect.set(cx - s * 0.62f, cy - s * 0.32f, cx + s * 0.62f, cy + s * 0.42f)
+                    canvas.drawArc(rect, 0f, 180f, false, strokePaint)
+                    canvas.drawLine(cx - s * 0.72f, cy - s * 0.72f, cx + s * 0.72f, cy + s * 0.72f, strokePaint)
                 }
                 IconType.CLOSE -> {
-                    val d = s * 0.78f
+                    val d = s * 0.68f
                     canvas.drawLine(cx - d, cy - d, cx + d, cy + d, strokePaint)
                     canvas.drawLine(cx + d, cy - d, cx - d, cy + d, strokePaint)
                 }
+                else -> Unit
             }
         }
     }
@@ -507,11 +567,11 @@ class NovaOrbOverlay(private val context: Context) {
                 paint.color = Color.argb(245, 11, 15, 28)
                 canvas.drawRoundRect(pillRect, r, r, paint)
 
-                // Authentic Gemini Live multi-stop iridescent cyan -> blue -> indigo -> violet bottom-up mesh glow
-                val shiftX1 = (sin(rad) * width * 0.24f).toFloat()
-                val shiftY1 = (cos(rad) * height * 0.14f).toFloat()
+                // Seamless integer-harmonic dual-layer Gemini mesh glow (zero wrap/flip jump)
+                val shiftX1 = (sin(rad) * width * 0.22f).toFloat()
+                val shiftY1 = (cos(rad) * height * 0.12f).toFloat()
                 paint.shader = RadialGradient(
-                    cx + shiftX1, height * 0.88f + shiftY1, width * 0.68f,
+                    cx + shiftX1, height * 0.86f + shiftY1, width * 0.72f,
                     intArrayOf(
                         Color.argb((235 * boost).toInt().coerceAtMost(255), 147, 197, 253),
                         Color.argb(190, 59, 130, 246),
@@ -523,9 +583,10 @@ class NovaOrbOverlay(private val context: Context) {
                 )
                 canvas.drawRoundRect(pillRect, r, r, paint)
 
-                val shiftX2 = (cos(rad * 1.4) * width * 0.22f).toFloat()
+                val shiftX2 = (cos(rad * 2.0) * width * 0.18f).toFloat()
+                val shiftY2 = (sin(rad * 2.0) * height * 0.10f).toFloat()
                 paint.shader = RadialGradient(
-                    cx - shiftX2, height * 0.76f - shiftY1, width * 0.54f,
+                    cx - shiftX2, height * 0.76f - shiftY2, width * 0.56f,
                     intArrayOf(
                         Color.argb((205 * boost).toInt().coerceAtMost(255), 56, 189, 248),
                         Color.argb(125, 168, 85, 247),

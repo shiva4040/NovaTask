@@ -92,10 +92,14 @@ class NovaAgentRunner private constructor(private val appContext: Context) {
 
     fun toggleMute(): Boolean {
         val next = !_isMuted.value
-        voice.isMuted = next
-        if (next) voice.stopSpeaking()
-        _isMuted.value = next
+        setMuted(next)
         return next
+    }
+
+    fun setMuted(muted: Boolean) {
+        voice.isMuted = muted
+        if (muted) voice.stopSpeaking()
+        _isMuted.value = muted
     }
 
     fun speakDirect(text: String, queue: Boolean = false) {

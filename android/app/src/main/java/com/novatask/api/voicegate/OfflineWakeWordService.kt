@@ -22,6 +22,7 @@ import android.speech.SpeechRecognizer
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.novatask.api.MainActivity
+import com.novatask.api.service.NovaAccessibilityService
 import com.novatask.api.service.NovaAgentRunner
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -50,7 +51,6 @@ class OfflineWakeWordService : Service() {
         super.onCreate()
         voiceprintStore = EncryptedVoiceprintStore(applicationContext)
         stateMachine = VoiceGateStateMachine(threshold = voiceprintStore.getThreshold())
-        SherpaOnnxBridge.initKeywordSpotter(applicationContext)
         createChannels()
     }
 
@@ -90,6 +90,7 @@ class OfflineWakeWordService : Service() {
         }
 
         listenJob = scope.launch {
+            SherpaOnnxBridge.initKeywordSpotter(applicationContext)
             val sampleRate = 16000
             val minBuf = AudioRecord.getMinBufferSize(
                 sampleRate,
@@ -196,14 +197,25 @@ class OfflineWakeWordService : Service() {
             when (effect) {
                 is VoiceGateEffect.Activated -> {
                     updateForegroundText("Owner verified • Listening for command")
-                    NovaAgentRunner.get(applicationContext).speakDirect("Yes?", queue = false)
-                    captureAndRunCommand()
+                    NovaAccessibilityService.instance?.activateOrbVoice()
+                    NovaAgentRunner.get(applicationContext).speakDirect("Haan, boliye?", queue = false)
                 }
                 is VoiceGateEffect.Disconnected -> {
                     updateForegroundText("Disconnected by owner")
                     NovaAgentRunner.get(applicationContext).speakDirect("Disconnected.", queue = false)
                 }
-                is VoiceGateEffect.ForwardCommand -> NovaAgentRunner.get(applicationContext).startTask(effect.text)
+                is VoiceGateEffect.ForwardCommand -> {
+                    val text = effect.text
+                    val runner = NovaAgentRunner.get(applicationContext)
+                    when {
+                        SpeakerMath.isMutePhrase(text) -> runner.setMuted(true)
+                        SpeakerMath.isUnmutePhrase(text) -> {
+                            runner.setMuted(false)
+                            runner.speakDirect("Unmuted.", queue = false)
+                        }
+                        else -> runner.startTask(text)
+                    }
+                }
                 is VoiceGateEffect.TriggerManualUnlockFallback -> showBiometricFallbackNotification()
                 is VoiceGateEffect.SilentlyIgnored, VoiceGateEffect.None -> Unit
             }

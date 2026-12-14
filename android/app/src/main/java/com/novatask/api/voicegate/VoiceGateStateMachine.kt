@@ -104,6 +104,19 @@ object SpeakerMath {
         val lower = text.trim().lowercase()
         return lower.contains("hey nova") || lower.contains("हे नोवा")
     }
+
+    fun isMutePhrase(text: String): Boolean {
+        val lower = text.trim().lowercase()
+        return lower == "mute" || lower.contains("mute voice") || lower.contains("mute yourself") ||
+            lower.contains("म्यूट करो") || lower.contains("आवाज़ बंद") || lower.contains("chup ho")
+    }
+
+    fun isUnmutePhrase(text: String): Boolean {
+        val lower = text.trim().lowercase()
+        return lower == "unmute" || lower.contains("unmute voice") ||
+            lower.contains("अनम्यूट") || lower.contains("म्यूट खोल") ||
+            lower.contains("आवाज़ चालू") || lower.contains("mute khol")
+    }
 }
 
 class VoiceGateStateMachine(

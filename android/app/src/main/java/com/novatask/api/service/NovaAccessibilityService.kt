@@ -37,6 +37,11 @@ class NovaAccessibilityService : AccessibilityService() {
         orbOverlay?.show()
     }
 
+    fun activateOrbVoice() {
+        orbOverlay?.show()
+        orbOverlay?.activateFromWakeWord()
+    }
+
     fun updateOrbStep(label: String?) {
         orbOverlay?.updateStep(label)
     }

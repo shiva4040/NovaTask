@@ -12,7 +12,8 @@ import com.novatask.api.BuildConfig
  */
 class SettingsStore(context: Context) {
 
-    private val prefs: SharedPreferences = createEncryptedPrefs(context)
+    private val appContext = context.applicationContext
+    private var prefs: SharedPreferences = createEncryptedPrefs(appContext)
 
     private fun createEncryptedPrefs(context: Context): SharedPreferences {
         return try {
@@ -26,9 +27,16 @@ class SettingsStore(context: Context) {
                 EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
                 EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
             )
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             context.getSharedPreferences("novatask_api_prefs", Context.MODE_PRIVATE)
         }
+    }
+
+    private fun resetToFallbackPrefs() {
+        runCatching {
+            appContext.deleteSharedPreferences("novatask_secure_prefs")
+        }
+        prefs = appContext.getSharedPreferences("novatask_api_prefs", Context.MODE_PRIVATE)
     }
 
     private fun keyOrSeed(prefKey: String, seed: String): String {
@@ -38,6 +46,15 @@ class SettingsStore(context: Context) {
     }
 
     fun load(): AppSettings {
+        return try {
+            loadInternal()
+        } catch (_: Throwable) {
+            resetToFallbackPrefs()
+            runCatching { loadInternal() }.getOrDefault(AppSettings())
+        }
+    }
+
+    private fun loadInternal(): AppSettings {
         val orderRaw = prefs.getString("provider_order", "gemini,groq,openai,anthropic,custom").orEmpty()
         val order = orderRaw.split(",").map { it.trim().lowercase() }.filter { it.isNotEmpty() }
             .ifEmpty { listOf("gemini", "groq", "openai", "anthropic", "custom") }
