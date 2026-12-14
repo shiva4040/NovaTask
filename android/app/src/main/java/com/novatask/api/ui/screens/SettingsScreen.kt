@@ -25,7 +25,8 @@ import kotlinx.coroutines.launch
 fun SettingsScreen(
     state: NovaUiState,
     onSave: (AppSettings) -> Unit,
-    onTestConnection: () -> Unit
+    onTestConnection: () -> Unit,
+    onOpenVoiceSecurity: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var directMode by remember(state.settings) { mutableStateOf(state.settings.directMode) }
@@ -34,9 +35,17 @@ fun SettingsScreen(
     var aiProvider by remember(state.settings) { mutableStateOf(state.settings.aiProvider) }
     var geminiKey by remember(state.settings) { mutableStateOf(state.settings.geminiApiKey) }
     var geminiModel by remember(state.settings) { mutableStateOf(state.settings.geminiModel) }
+    var groqKey by remember(state.settings) { mutableStateOf(state.settings.groqApiKey) }
+    var groqModel by remember(state.settings) { mutableStateOf(state.settings.groqModel) }
     var openAiKey by remember(state.settings) { mutableStateOf(state.settings.openAiApiKey) }
     var openAiBaseUrl by remember(state.settings) { mutableStateOf(state.settings.openAiBaseUrl) }
     var openAiModel by remember(state.settings) { mutableStateOf(state.settings.openAiModel) }
+    var anthropicKey by remember(state.settings) { mutableStateOf(state.settings.anthropicApiKey) }
+    var anthropicModel by remember(state.settings) { mutableStateOf(state.settings.anthropicModel) }
+    var customKey by remember(state.settings) { mutableStateOf(state.settings.customApiKey) }
+    var customBaseUrl by remember(state.settings) { mutableStateOf(state.settings.customBaseUrl) }
+    var customModel by remember(state.settings) { mutableStateOf(state.settings.customModel) }
+    var talkativeness by remember(state.settings) { mutableStateOf(state.settings.talkativeness) }
     var sendScreenshots by remember(state.settings) { mutableStateOf(state.settings.sendScreenshots) }
     var directFallback by remember(state.settings) { mutableStateOf(state.settings.directGeminiFallback) }
 
@@ -78,64 +87,49 @@ fun SettingsScreen(
                     Switch(checked = directMode, onCheckedChange = { directMode = it })
                 }
 
-        if (aiProvider == "gemini") {
-            OutlinedTextField(
-                value = geminiKey,
-                onValueChange = { geminiKey = it },
-                label = { Text("Gemini API Key") },
-                placeholder = { Text("Paste your Gemini API key here") },
-                modifier = Modifier.fillMaxWidth()
-            )
-            OutlinedTextField(
-                value = geminiModel,
-                onValueChange = { geminiModel = it },
-                label = { Text("Gemini Model") },
-                modifier = Modifier.fillMaxWidth()
-            )
-        } else {
-            OutlinedTextField(
-                value = openAiBaseUrl,
-                onValueChange = { openAiBaseUrl = it },
-                label = { Text("OpenAI-Compatible Base URL") },
-                modifier = Modifier.fillMaxWidth()
-            )
-            OutlinedTextField(
-                value = openAiKey,
-                onValueChange = { openAiKey = it },
-                label = { Text("API Key") },
-                modifier = Modifier.fillMaxWidth()
-            )
-            OutlinedTextField(
-                value = openAiModel,
-                onValueChange = { openAiModel = it },
-                label = { Text("Model") },
-                modifier = Modifier.fillMaxWidth()
-            )
+        when (aiProvider) {
+            "gemini" -> {
+                OutlinedTextField(value = geminiKey, onValueChange = { geminiKey = it }, label = { Text("Gemini API Key") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = geminiModel, onValueChange = { geminiModel = it }, label = { Text("Gemini Model") }, modifier = Modifier.fillMaxWidth())
+            }
+            "groq" -> {
+                OutlinedTextField(value = groqKey, onValueChange = { groqKey = it }, label = { Text("Groq API Key") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = groqModel, onValueChange = { groqModel = it }, label = { Text("Groq Model") }, modifier = Modifier.fillMaxWidth())
+            }
+            "anthropic" -> {
+                OutlinedTextField(value = anthropicKey, onValueChange = { anthropicKey = it }, label = { Text("Anthropic API Key") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = anthropicModel, onValueChange = { anthropicModel = it }, label = { Text("Anthropic Model") }, modifier = Modifier.fillMaxWidth())
+            }
+            "custom" -> {
+                OutlinedTextField(value = customBaseUrl, onValueChange = { customBaseUrl = it }, label = { Text("Custom Base URL") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = customKey, onValueChange = { customKey = it }, label = { Text("Custom API Key") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = customModel, onValueChange = { customModel = it }, label = { Text("Custom Model") }, modifier = Modifier.fillMaxWidth())
+            }
+            else -> {
+                OutlinedTextField(value = openAiBaseUrl, onValueChange = { openAiBaseUrl = it }, label = { Text("OpenAI Base URL") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = openAiKey, onValueChange = { openAiKey = it }, label = { Text("OpenAI API Key") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = openAiModel, onValueChange = { openAiModel = it }, label = { Text("OpenAI Model") }, modifier = Modifier.fillMaxWidth())
+            }
         }
 
-        Text("Provider", style = MaterialTheme.typography.labelLarge)
+        Text("Primary Provider (All configured keys auto-route)", style = MaterialTheme.typography.labelLarge)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("gemini", "groq", "openai", "anthropic", "custom").forEach { p ->
                 FilterChip(
                     selected = aiProvider == p,
-                    onClick = {
-                        aiProvider = p
-                        when (p) {
-                            "groq" -> {
-                                openAiBaseUrl = "https://api.groq.com/openai/v1"
-                                openAiModel = "llama-3.3-70b-versatile"
-                            }
-                            "openai" -> {
-                                openAiBaseUrl = "https://api.openai.com/v1"
-                                openAiModel = "gpt-4o-mini"
-                            }
-                            "anthropic" -> {
-                                openAiBaseUrl = "https://api.anthropic.com/v1"
-                                openAiModel = "claude-3-5-sonnet-latest"
-                            }
-                        }
-                    },
+                    onClick = { aiProvider = p },
                     label = { Text(p.uppercase(), style = MaterialTheme.typography.labelSmall) }
+                )
+            }
+        }
+
+        Text("Voice Talkativeness", style = MaterialTheme.typography.labelLarge)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("every_step" to "Every Step", "major_only" to "Major Only", "silent" to "Silent").forEach { (id, label) ->
+                FilterChip(
+                    selected = talkativeness == id,
+                    onClick = { talkativeness = id },
+                    label = { Text(label, style = MaterialTheme.typography.labelSmall) }
                 )
             }
         }
@@ -171,18 +165,26 @@ fun SettingsScreen(
             Button(
                 onClick = {
                     onSave(
-                        AppSettings(
+                        state.settings.copy(
                             directMode = directMode,
                             backendUrl = backendUrl,
                             apiToken = apiToken,
                             aiProvider = aiProvider,
                             geminiApiKey = geminiKey,
                             geminiModel = geminiModel,
+                            groqApiKey = groqKey,
+                            groqModel = groqModel,
                             openAiApiKey = openAiKey,
                             openAiBaseUrl = openAiBaseUrl,
                             openAiModel = openAiModel,
+                            anthropicApiKey = anthropicKey,
+                            anthropicModel = anthropicModel,
+                            customApiKey = customKey,
+                            customBaseUrl = customBaseUrl,
+                            customModel = customModel,
                             sendScreenshots = sendScreenshots,
-                            directGeminiFallback = directFallback
+                            directGeminiFallback = directFallback,
+                            talkativeness = talkativeness
                         )
                     )
                 },
@@ -200,6 +202,12 @@ fun SettingsScreen(
             modifier = Modifier.fillMaxWidth()
         ) {
             Text("Enable Accessibility (Required for Live Actions)")
+        }
+        Button(
+            onClick = onOpenVoiceSecurity,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Offline Voice Gate, Enrollment & Debug Logs")
         }
             }
         }

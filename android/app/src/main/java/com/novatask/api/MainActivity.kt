@@ -32,6 +32,7 @@ import com.novatask.api.ui.NovaViewModel
 import com.novatask.api.ui.screens.AgentScreen
 import com.novatask.api.ui.screens.HomeScreen
 import com.novatask.api.ui.screens.SettingsScreen
+import com.novatask.api.ui.screens.VoiceSecurityScreen
 import com.novatask.api.ui.screens.WorkflowsScreen
 import com.novatask.api.ui.theme.NovaTaskTheme
 import com.novatask.api.update.AutoUpdatePromptDialog
@@ -93,6 +94,10 @@ private fun NovaTaskApp(initialOrbGoal: String = "", vm: NovaViewModel = viewMod
     val context = LocalContext.current
     val view = LocalView.current
     val state by vm.state.collectAsState()
+    val runner = remember { com.novatask.api.service.NovaAgentRunner.get(context) }
+    val pendingRisky by runner.pendingRiskyStep.collectAsState()
+    val routerLogs by runner.routerLogs.collectAsState()
+    var showVoiceSecurity by remember { mutableStateOf(false) }
     var tab by remember { mutableIntStateOf(0) }
     val accEnabled = remember(context) {
         NovaAccessibilityService.instance != null ||
@@ -162,6 +167,23 @@ private fun NovaTaskApp(initialOrbGoal: String = "", vm: NovaViewModel = viewMod
         )
     }
 
+    if (pendingRisky != null) {
+        val riskyStep = pendingRisky!!
+        AlertDialog(
+            onDismissRequest = { runner.resolveRiskyConfirmation(false) },
+            title = { Text("Confirm Risky Action") },
+            text = {
+                Text("Allow NovaTask to execute Step ${riskyStep.stepNumber}: \"${riskyStep.description}\"?")
+            },
+            confirmButton = {
+                Button(onClick = { runner.resolveRiskyConfirmation(true) }) { Text("Allow") }
+            },
+            dismissButton = {
+                TextButton(onClick = { runner.resolveRiskyConfirmation(false) }) { Text("Skip") }
+            }
+        )
+    }
+
     Scaffold(
         containerColor = com.novatask.api.ui.theme.NovaBg,
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -215,11 +237,19 @@ private fun NovaTaskApp(initialOrbGoal: String = "", vm: NovaViewModel = viewMod
                     },
                     onDeleteWorkflow = vm::deleteWorkflow
                 )
-                else -> SettingsScreen(
-                    state = state,
-                    onSave = vm::updateSettings,
-                    onTestConnection = vm::testConnection
-                )
+                else -> if (showVoiceSecurity) {
+                    VoiceSecurityScreen(
+                        routerLogs = routerLogs,
+                        onBack = { showVoiceSecurity = false }
+                    )
+                } else {
+                    SettingsScreen(
+                        state = state,
+                        onSave = vm::updateSettings,
+                        onTestConnection = vm::testConnection,
+                        onOpenVoiceSecurity = { showVoiceSecurity = true }
+                    )
+                }
             }
         }
     }

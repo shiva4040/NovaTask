@@ -1,8 +1,17 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
 }
+
+val localProps = Properties().apply {
+    val f = rootProject.file("local.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+fun propOrEmpty(name: String): String =
+    (localProps.getProperty(name) ?: "").replace("\"", "\\\"")
 
 android {
     namespace = "com.novatask.api"
@@ -16,6 +25,11 @@ android {
         versionName = "1.9.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "SEED_GEMINI_KEY", "\"${propOrEmpty("NOVATASK_GEMINI_KEY")}\"")
+        buildConfigField("String", "SEED_GROQ_KEY", "\"${propOrEmpty("NOVATASK_GROQ_KEY")}\"")
+        buildConfigField("String", "SEED_OPENAI_KEY", "\"${propOrEmpty("NOVATASK_OPENAI_KEY")}\"")
+        buildConfigField("String", "SEED_ANTHROPIC_KEY", "\"${propOrEmpty("NOVATASK_ANTHROPIC_KEY")}\"")
+        buildConfigField("String", "SEED_CUSTOM_KEY", "\"${propOrEmpty("NOVATASK_CUSTOM_KEY")}\"")
     }
 
     buildTypes {
@@ -39,6 +53,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     applicationVariants.all {
         outputs.all {
@@ -61,5 +76,10 @@ dependencies {
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.kotlinx.coroutines.android)
+    implementation("androidx.security:security-crypto:1.1.0-alpha06")
+    implementation("androidx.biometric:biometric:1.1.0")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
+    testImplementation("org.json:json:20240303")
     debugImplementation(libs.androidx.ui.tooling)
 }
