@@ -85,8 +85,9 @@ class NovaOrbOverlay(private val context: Context) {
                 return@post
             }
             val density = context.resources.displayMetrics.density
-            val orbSize = (56 * density).toInt()
-            val circleSize = (40 * density).toInt()
+            val orbSize = (76 * density).toInt()
+            val circleSize = (46 * density).toInt()
+            val barWidth = (context.resources.displayMetrics.widthPixels - (24 * density)).toInt().coerceAtLeast((280 * density).toInt())
 
             val container = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
@@ -115,10 +116,14 @@ class NovaOrbOverlay(private val context: Context) {
                 ).apply { bottomMargin = (8 * density).toInt() }
             }
 
-            // Clean 3-button Gemini Live floating bar: (Mic) [ Gemini Glow Pill ] (X)
+            // Full-width unboxed Gemini Live floating bar: (Mic) [ Flowing Aurora Glow ] (X)
             val bar = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
+                clipChildren = false
+                clipToPadding = false
+                setPadding((12 * density).toInt(), (6 * density).toInt(), (12 * density).toInt(), (6 * density).toInt())
+                layoutParams = LinearLayout.LayoutParams(barWidth, LinearLayout.LayoutParams.WRAP_CONTENT)
                 visibility = View.GONE
             }
 
@@ -143,7 +148,7 @@ class NovaOrbOverlay(private val context: Context) {
                 }
             }
 
-            val muteBtn = addCircleButton(IconType.MUTE, marginLeftDp = 6) {
+            val muteBtn = addCircleButton(IconType.MUTE, marginLeftDp = 8) {
                 val muted = runner.toggleMute()
                 refreshControlStyles(muted)
             }.apply {
@@ -151,8 +156,9 @@ class NovaOrbOverlay(private val context: Context) {
             }
 
             val centerGlowPill = AuroraFogOrbView(context, isPill = true).apply {
-                layoutParams = LinearLayout.LayoutParams((96 * density).toInt(), (44 * density).toInt()).apply {
-                    leftMargin = (8 * density).toInt()
+                layoutParams = LinearLayout.LayoutParams(0, (52 * density).toInt(), 1f).apply {
+                    leftMargin = (10 * density).toInt()
+                    rightMargin = (10 * density).toInt()
                 }
                 setOnClickListener {
                     it.playSoundEffect(SoundEffectConstants.CLICK)
@@ -160,7 +166,7 @@ class NovaOrbOverlay(private val context: Context) {
                 }
             }
 
-            val closeBtn = addCircleButton(IconType.CLOSE, marginLeftDp = 8) {
+            val closeBtn = addCircleButton(IconType.CLOSE, marginLeftDp = 0) {
                 stopVoiceMode()
                 if (runner.isRunning.value) runner.stopTask(announce = true)
                 toggleBar(false)
@@ -280,9 +286,12 @@ class NovaOrbOverlay(private val context: Context) {
         if (container != null && params != null) {
             val density = context.resources.displayMetrics.density
             val halfScreen = context.resources.displayMetrics.widthPixels / 2
-            val margin = if (showNow) (125 * density).toInt() else (42 * density).toInt()
-            val maxX = (halfScreen - margin).coerceAtLeast(0)
-            params.x = params.x.coerceIn(-maxX, maxX)
+            if (showNow) {
+                params.x = 0
+            } else {
+                val maxX = (halfScreen - (42 * density)).toInt().coerceAtLeast(0)
+                params.x = orbPrefs.getInt("orb_x", 0).coerceIn(-maxX, maxX)
+            }
             runCatching { windowManager.updateViewLayout(container, params) }
         }
         if (showNow) refreshControlStyles(runner.isMuted.value) else scheduleAutoDock()
@@ -707,55 +716,43 @@ class NovaOrbOverlay(private val context: Context) {
             val boost = if (active) 1.25f else 1.0f
 
             if (isPill) {
-                val r = height / 2f
-                pillRect.set(0f, 0f, width.toFloat(), height.toFloat())
-                paint.shader = null
-                paint.color = Color.argb(245, 11, 15, 28)
-                canvas.drawRoundRect(pillRect, r, r, paint)
-
-                // Seamless integer-harmonic dual-layer Gemini mesh glow (zero wrap/flip jump)
-                val shiftX1 = (sin(rad) * width * 0.22f).toFloat()
+                // Soft unboxed Gemini Live aurora glow (no hard box or border)
+                val shiftX1 = (sin(rad) * width * 0.20f).toFloat()
                 val shiftY1 = (cos(rad) * height * 0.12f).toFloat()
+                val rx = width * 0.48f
                 paint.shader = RadialGradient(
-                    cx + shiftX1, height * 0.86f + shiftY1, width * 0.72f,
+                    cx + shiftX1, cy + shiftY1, rx,
                     intArrayOf(
-                        Color.argb((235 * boost).toInt().coerceAtMost(255), 147, 197, 253),
-                        Color.argb(190, 59, 130, 246),
-                        Color.argb(110, 99, 102, 241),
+                        Color.argb((220 * boost).toInt().coerceAtMost(255), 147, 197, 253),
+                        Color.argb(175, 59, 130, 246),
+                        Color.argb(95, 99, 102, 241),
                         Color.TRANSPARENT
                     ),
-                    floatArrayOf(0.0f, 0.38f, 0.72f, 1.0f),
+                    floatArrayOf(0.0f, 0.36f, 0.68f, 1.0f),
                     Shader.TileMode.CLAMP
                 )
-                canvas.drawRoundRect(pillRect, r, r, paint)
+                pillRect.set(0f, 0f, width.toFloat(), height.toFloat())
+                canvas.drawRoundRect(pillRect, height / 2f, height / 2f, paint)
 
                 val shiftX2 = (cos(rad * 2.0) * width * 0.18f).toFloat()
                 val shiftY2 = (sin(rad * 2.0) * height * 0.10f).toFloat()
                 paint.shader = RadialGradient(
-                    cx - shiftX2, height * 0.76f - shiftY2, width * 0.56f,
+                    cx - shiftX2, cy - shiftY2, rx * 0.78f,
                     intArrayOf(
-                        Color.argb((205 * boost).toInt().coerceAtMost(255), 56, 189, 248),
-                        Color.argb(125, 168, 85, 247),
+                        Color.argb((200 * boost).toInt().coerceAtMost(255), 56, 189, 248),
+                        Color.argb(115, 168, 85, 247),
                         Color.TRANSPARENT
                     ),
-                    floatArrayOf(0.0f, 0.55f, 1.0f),
+                    floatArrayOf(0.0f, 0.52f, 1.0f),
                     Shader.TileMode.CLAMP
                 )
-                canvas.drawRoundRect(pillRect, r, r, paint)
-
-                // Crisp subtle Gemini inner rim highlight
-                paint.shader = null
-                paint.style = Paint.Style.STROKE
-                paint.strokeWidth = 2f
-                paint.color = Color.argb(95, 191, 219, 254)
-                canvas.drawRoundRect(pillRect, r, r, paint)
-                paint.style = Paint.Style.FILL
+                canvas.drawRoundRect(pillRect, height / 2f, height / 2f, paint)
                 return
             }
 
-            val maxR = (minOf(width, height) / 2f) * 0.96f
-            val driftX = (sin(rad) * maxR * 0.18).toFloat()
-            val driftY = (cos(rad) * maxR * 0.16).toFloat()
+            val maxR = (minOf(width, height) / 2f) * 0.74f
+            val driftX = (sin(rad) * maxR * 0.14).toFloat()
+            val driftY = (cos(rad) * maxR * 0.12).toFloat()
 
             paint.shader = RadialGradient(
                 cx + driftX * 0.5f, cy - driftY * 0.5f, maxR,
