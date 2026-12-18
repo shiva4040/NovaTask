@@ -228,22 +228,10 @@ class NovaOrbOverlay(private val context: Context) {
 
     private fun scheduleAutoDock() {
         mainHandler.removeCallbacks(autoDockRunnable)
-        if (!voiceActive && !runner.isRunning.value && expandedBar?.visibility != View.VISIBLE) {
-            mainHandler.postDelayed(autoDockRunnable, 5000L)
-        }
     }
 
     private fun dockToNearestEdge() {
-        if (voiceActive || runner.isRunning.value || expandedBar?.visibility == View.VISIBLE) return
-        val container = containerView ?: return
-        val params = layoutParams ?: return
-        val halfScreen = context.resources.displayMetrics.widthPixels / 2
-        val targetX = if (params.x >= 0) halfScreen - (24 * context.resources.displayMetrics.density).toInt()
-        else -halfScreen + (24 * context.resources.displayMetrics.density).toInt()
-        params.x = targetX
-        isDocked = true
-        container.alpha = 0.65f
-        runCatching { windowManager.updateViewLayout(container, params) }
+        // Disabled per user request: keep the orb at its exact saved position without sliding to the side.
     }
 
     private fun undockFromEdge() {
@@ -442,12 +430,13 @@ class NovaOrbOverlay(private val context: Context) {
     }
 
     fun activateFromWakeWord() {
+        explicitlyShown = true
         mainHandler.post {
             try {
                 if (containerView == null) show()
                 mainHandler.postDelayed({
                     try {
-                        toggleBar(true)
+                        toggleBar(false)
                         if (!voiceActive) {
                             startVoiceMode(initialDelayMs = 850L)
                         } else {
