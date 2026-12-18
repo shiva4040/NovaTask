@@ -85,9 +85,8 @@ class NovaOrbOverlay(private val context: Context) {
                 return@post
             }
             val density = context.resources.displayMetrics.density
-            val orbSize = (76 * density).toInt()
-            val circleSize = (46 * density).toInt()
-            val barWidth = (context.resources.displayMetrics.widthPixels - (24 * density)).toInt().coerceAtLeast((280 * density).toInt())
+            val orbSize = (60 * density).toInt()
+            val circleSize = (42 * density).toInt()
 
             val container = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
@@ -116,14 +115,20 @@ class NovaOrbOverlay(private val context: Context) {
                 ).apply { bottomMargin = (8 * density).toInt() }
             }
 
-            // Full-width unboxed Gemini Live floating bar: (Mic) [ Flowing Aurora Glow ] (X)
+            val barBg = GradientDrawable().apply {
+                setColor(Color.argb(235, 13, 16, 28))
+                cornerRadius = 32 * density
+                setStroke((1 * density).toInt(), Color.argb(75, 255, 255, 255))
+            }
+
+            // Simple, fixed-width 3-button Gemini bar: (Mic) [ Gemini Glow Pill ] (X)
             val bar = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
+                background = barBg
                 clipChildren = false
                 clipToPadding = false
-                setPadding((12 * density).toInt(), (6 * density).toInt(), (12 * density).toInt(), (6 * density).toInt())
-                layoutParams = LinearLayout.LayoutParams(barWidth, LinearLayout.LayoutParams.WRAP_CONTENT)
+                setPadding((10 * density).toInt(), (6 * density).toInt(), (10 * density).toInt(), (6 * density).toInt())
                 visibility = View.GONE
             }
 
@@ -148,7 +153,7 @@ class NovaOrbOverlay(private val context: Context) {
                 }
             }
 
-            val muteBtn = addCircleButton(IconType.MUTE, marginLeftDp = 8) {
+            val muteBtn = addCircleButton(IconType.MUTE, marginLeftDp = 6) {
                 val muted = runner.toggleMute()
                 refreshControlStyles(muted)
             }.apply {
@@ -156,9 +161,9 @@ class NovaOrbOverlay(private val context: Context) {
             }
 
             val centerGlowPill = AuroraFogOrbView(context, isPill = true).apply {
-                layoutParams = LinearLayout.LayoutParams(0, (52 * density).toInt(), 1f).apply {
-                    leftMargin = (10 * density).toInt()
-                    rightMargin = (10 * density).toInt()
+                layoutParams = LinearLayout.LayoutParams((116 * density).toInt(), (44 * density).toInt()).apply {
+                    leftMargin = (8 * density).toInt()
+                    rightMargin = (8 * density).toInt()
                 }
                 setOnClickListener {
                     it.playSoundEffect(SoundEffectConstants.CLICK)
@@ -286,12 +291,9 @@ class NovaOrbOverlay(private val context: Context) {
         if (container != null && params != null) {
             val density = context.resources.displayMetrics.density
             val halfScreen = context.resources.displayMetrics.widthPixels / 2
-            if (showNow) {
-                params.x = 0
-            } else {
-                val maxX = (halfScreen - (42 * density)).toInt().coerceAtLeast(0)
-                params.x = orbPrefs.getInt("orb_x", 0).coerceIn(-maxX, maxX)
-            }
+            val margin = if (showNow) (145 * density).toInt() else (40 * density).toInt()
+            val maxX = (halfScreen - margin).coerceAtLeast(0)
+            params.x = orbPrefs.getInt("orb_x", 0).coerceIn(-maxX, maxX)
             runCatching { windowManager.updateViewLayout(container, params) }
         }
         if (showNow) refreshControlStyles(runner.isMuted.value) else scheduleAutoDock()
