@@ -579,13 +579,13 @@ fun HomeScreen(
                             modifier = Modifier
                                 .size(40.dp)
                                 .clip(CircleShape)
-                                .background(if (state.isListening) Color(0xFFEF4444) else NovaSurfaceVariant)
-                                .border(1.dp, if (state.isListening) Color(0xFFEF4444) else NovaBorder, CircleShape)
+                                .background(if (state.voiceModeActive || state.isListening) Color(0xFFEF4444) else NovaSurfaceVariant)
+                                .border(1.dp, if (state.voiceModeActive || state.isListening) Color(0xFFEF4444) else NovaBorder, CircleShape)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Mic,
                                 contentDescription = "Voice chat",
-                                tint = if (state.isListening) Color.White else NovaCyan,
+                                tint = if (state.voiceModeActive || state.isListening) Color.White else NovaCyan,
                                 modifier = Modifier.size(18.dp)
                             )
                         }

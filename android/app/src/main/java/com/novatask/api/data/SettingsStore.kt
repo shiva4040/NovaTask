@@ -50,13 +50,13 @@ class SettingsStore(context: Context) {
             directMode = prefs.getBoolean("direct_mode", true),
             backendUrl = prefs.getString("backend_url", "") ?: "",
             apiToken = prefs.getString("api_token", "") ?: "",
-            aiProvider = prefs.getString("ai_provider", "gemini") ?: "gemini",
+            aiProvider = prefs.getString("ai_provider", "groq") ?: "groq",
             geminiApiKey = keyOrSeed("gemini_api_key", BuildConfig.SEED_GEMINI_KEY),
             geminiModel = prefs.getString("gemini_model", "gemini-2.5-flash") ?: "gemini-2.5-flash",
             geminiEnabled = prefs.getBoolean("gemini_enabled", true),
             groqApiKey = keyOrSeed("groq_api_key", BuildConfig.SEED_GROQ_KEY),
-            groqModel = (prefs.getString("groq_model", "openai/gpt-oss-120b") ?: "openai/gpt-oss-120b")
-                .let { if (it == "llama-3.3-70b-versatile") "openai/gpt-oss-120b" else it },
+            groqModel = (prefs.getString("groq_model", "openai/gpt-oss-20b") ?: "openai/gpt-oss-20b")
+                .let { if (it == "llama-3.3-70b-versatile" || it == "openai/gpt-oss-120b") "openai/gpt-oss-20b" else it },
             groqEnabled = prefs.getBoolean("groq_enabled", true),
             openAiApiKey = keyOrSeed("openai_api_key", BuildConfig.SEED_OPENAI_KEY),
             openAiBaseUrl = prefs.getString("openai_base_url", "https://api.openai.com/v1") ?: "https://api.openai.com/v1",
@@ -98,7 +98,7 @@ class SettingsStore(context: Context) {
             .putString("gemini_model", settings.geminiModel.trim().ifEmpty { "gemini-2.5-flash" })
             .putBoolean("gemini_enabled", settings.geminiEnabled)
             .putString("groq_api_key", settings.groqApiKey.trim())
-            .putString("groq_model", settings.groqModel.trim().ifEmpty { "openai/gpt-oss-120b" })
+            .putString("groq_model", settings.groqModel.trim().ifEmpty { "openai/gpt-oss-20b" })
             .putBoolean("groq_enabled", settings.groqEnabled)
             .putString("openai_api_key", settings.openAiApiKey.trim())
             .putString("openai_base_url", settings.openAiBaseUrl.trim().trimEnd('/'))
