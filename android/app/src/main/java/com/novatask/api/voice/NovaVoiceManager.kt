@@ -7,6 +7,9 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.util.Locale
 
 /**
@@ -21,10 +24,28 @@ class NovaVoiceManager(context: Context) {
     @Volatile
     var isMuted: Boolean = false
 
+    private val _isSpeakingFlow = MutableStateFlow(false)
+    val isSpeakingFlow = _isSpeakingFlow.asStateFlow()
+
     init {
         tts = TextToSpeech(appContext) { status ->
             if (status == TextToSpeech.SUCCESS) {
                 ttsReady = true
+                tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) {
+                        _isSpeakingFlow.value = true
+                    }
+                    override fun onDone(utteranceId: String?) {
+                        _isSpeakingFlow.value = false
+                    }
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(utteranceId: String?) {
+                        _isSpeakingFlow.value = false
+                    }
+                    override fun onError(utteranceId: String?, errorCode: Int) {
+                        _isSpeakingFlow.value = false
+                    }
+                })
                 selectWarmVoice(Locale("hi", "IN"))
             }
         }
@@ -61,6 +82,7 @@ class NovaVoiceManager(context: Context) {
     }
 
     fun stopSpeaking() {
+        _isSpeakingFlow.value = false
         tts?.stop()
     }
 

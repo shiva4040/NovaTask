@@ -14,6 +14,11 @@ import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.drawable.GradientDrawable
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.NoiseSuppressor
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -31,7 +36,15 @@ import android.view.animation.LinearInterpolator
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.novatask.api.MainActivity
+import com.novatask.api.voicegate.SherpaOnnxBridge
 import com.novatask.api.voicegate.SpeakerMath
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
@@ -58,6 +71,8 @@ class NovaOrbOverlay(private val context: Context) {
     private var voiceActive = false
     @Volatile
     private var explicitlyShown = false
+    private val voiceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var bargeInJob: Job? = null
 
     fun show() {
         val isA11y = context is AccessibilityService
@@ -173,8 +188,13 @@ class NovaOrbOverlay(private val context: Context) {
                 }
             }
 
-            val savedX = orbPrefs.getInt("orb_x", 0)
-            val savedY = orbPrefs.getInt("orb_y", (28 * density).toInt())
+            if (!orbPrefs.getBoolean("orb_v209_clean", false)) {
+                orbPrefs.edit().putInt("orb_x", 0).putBoolean("orb_v209_clean", true).apply()
+            }
+            val halfScreen = context.resources.displayMetrics.widthPixels / 2
+            val maxOrbX = (halfScreen - (42 * density)).toInt().coerceAtLeast(0)
+            val savedX = orbPrefs.getInt("orb_x", 0).coerceIn(-maxOrbX, maxOrbX)
+            val savedY = orbPrefs.getInt("orb_y", (28 * density).toInt()).coerceAtLeast(0)
             val params = WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.WRAP_CONTENT,
@@ -253,6 +273,16 @@ class NovaOrbOverlay(private val context: Context) {
         if (showNow) undockFromEdge()
         bar.visibility = if (showNow) View.VISIBLE else View.GONE
         collapsedOrb?.visibility = if (showNow) View.GONE else View.VISIBLE
+        val container = containerView
+        val params = layoutParams
+        if (container != null && params != null) {
+            val density = context.resources.displayMetrics.density
+            val halfScreen = context.resources.displayMetrics.widthPixels / 2
+            val margin = if (showNow) (125 * density).toInt() else (42 * density).toInt()
+            val maxX = (halfScreen - margin).coerceAtLeast(0)
+            params.x = params.x.coerceIn(-maxX, maxX)
+            runCatching { windowManager.updateViewLayout(container, params) }
+        }
         if (showNow) refreshControlStyles(runner.isMuted.value) else scheduleAutoDock()
     }
 
@@ -268,6 +298,8 @@ class NovaOrbOverlay(private val context: Context) {
 
     private fun stopVoiceMode() {
         voiceActive = false
+        bargeInJob?.cancel()
+        bargeInJob = null
         runCatching { speechRecognizer?.cancel() }
         com.novatask.api.voicegate.OfflineWakeWordService.setCommandCaptureActive(false)
         refreshControlStyles(runner.isMuted.value)
@@ -278,17 +310,94 @@ class NovaOrbOverlay(private val context: Context) {
 
     private fun listenNextLoop(delayMs: Long = 200L) {
         if (!voiceActive) return
+        if (runner.voice.isSpeakingFlow.value) {
+            waitForTtsOrBargeIn()
+            return
+        }
         mainHandler.postDelayed({
             if (!voiceActive) return@postDelayed
+            if (runner.voice.isSpeakingFlow.value) {
+                waitForTtsOrBargeIn()
+                return@postDelayed
+            }
             launchRecognizerOnce { spoken ->
-                if (!spoken.isNullOrBlank()) {
-                    handleSpokenPhrase(spoken)
+                val clean = spoken?.trim().orEmpty()
+                if (clean.length >= 2 && !runner.voice.isSpeakingFlow.value) {
+                    handleSpokenPhrase(clean)
                 }
                 if (voiceActive) {
-                    mainHandler.postDelayed({ listenNextLoop(200L) }, 450)
+                    mainHandler.postDelayed({ listenNextLoop(250L) }, 250L)
                 }
             }
         }, delayMs)
+    }
+
+    private fun waitForTtsOrBargeIn() {
+        if (!voiceActive || bargeInJob?.isActive == true) return
+        updateStep("🔊 Speaking...")
+        bargeInJob = voiceScope.launch {
+            val sampleRate = 16000
+            val minBuf = AudioRecord.getMinBufferSize(
+                sampleRate,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT
+            ).coerceAtLeast(sampleRate)
+            val recorder = runCatching {
+                AudioRecord(
+                    MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                    sampleRate,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                    minBuf
+                )
+            }.getOrNull()
+
+            var aec: AcousticEchoCanceler? = null
+            var ns: NoiseSuppressor? = null
+            if (recorder != null && recorder.state == AudioRecord.STATE_INITIALIZED) {
+                if (AcousticEchoCanceler.isAvailable()) {
+                    aec = runCatching { AcousticEchoCanceler.create(recorder.audioSessionId)?.apply { enabled = true } }.getOrNull()
+                }
+                if (NoiseSuppressor.isAvailable()) {
+                    ns = runCatching { NoiseSuppressor.create(recorder.audioSessionId)?.apply { enabled = true } }.getOrNull()
+                }
+                runCatching { recorder.startRecording() }
+            }
+
+            val frame = ShortArray(1280) // 80ms
+            var loudFrames = 0
+            try {
+                while (isActive && voiceActive && runner.voice.isSpeakingFlow.value) {
+                    if (recorder != null && recorder.state == AudioRecord.STATE_INITIALIZED) {
+                        val read = recorder.read(frame, 0, frame.size)
+                        if (read > 0 && SherpaOnnxBridge.computeRms(frame, read) >= 2400f) {
+                            loudFrames++
+                            if (loudFrames >= 3) {
+                                // User is speaking over Nova (barge-in): stop TTS and listen immediately
+                                mainHandler.post { runner.voice.stopSpeaking() }
+                                break
+                            }
+                        } else {
+                            loudFrames = 0
+                        }
+                    } else {
+                        delay(100)
+                    }
+                }
+            } finally {
+                runCatching { aec?.release() }
+                runCatching { ns?.release() }
+                runCatching { recorder?.stop() }
+                runCatching { recorder?.release() }
+            }
+
+            if (voiceActive) {
+                delay(260)
+                mainHandler.post {
+                    if (voiceActive) listenNextLoop(80L)
+                }
+            }
+        }
     }
 
     private fun handleSpokenPhrase(raw: String) {
@@ -368,10 +477,12 @@ class NovaOrbOverlay(private val context: Context) {
                 val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "hi-IN")
                     putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
                     putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
-                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 900L)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 500L)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1100L)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 850L)
                 }
                 runCatching { sr.startListening(intent) }.onFailure { finish(null) }
             } catch (_: Throwable) {
@@ -406,7 +517,10 @@ class NovaOrbOverlay(private val context: Context) {
                     val dx = (event.rawX - touchX).toInt()
                     val dy = (touchY - event.rawY).toInt()
                     if (abs(dx) > 8 || abs(dy) > 8) moved = true
-                    params.x = initX + dx
+                    val density = context.resources.displayMetrics.density
+                    val halfScreen = context.resources.displayMetrics.widthPixels / 2
+                    val maxX = (halfScreen - (42 * density)).toInt().coerceAtLeast(0)
+                    params.x = (initX + dx).coerceIn(-maxX, maxX)
                     params.y = (initY + dy).coerceAtLeast(0)
                     runCatching { windowManager.updateViewLayout(root, params) }
                     true
@@ -417,10 +531,14 @@ class NovaOrbOverlay(private val context: Context) {
                             .putInt("orb_x", params.x)
                             .putInt("orb_y", params.y)
                             .apply()
-                        scheduleAutoDock()
                     } else {
                         v.playSoundEffect(SoundEffectConstants.CLICK)
-                        toggleBar()
+                        if (runner.voice.isSpeakingFlow.value) {
+                            runner.voice.stopSpeaking()
+                            if (!voiceActive) startVoiceMode(120L)
+                        } else {
+                            toggleBar()
+                        }
                     }
                     true
                 }
