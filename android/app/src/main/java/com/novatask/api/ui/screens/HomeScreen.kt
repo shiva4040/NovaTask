@@ -525,7 +525,11 @@ fun HomeScreen(
                         Box(modifier = Modifier.weight(1f)) {
                             if (input.isEmpty()) {
                                 Text(
-                                    text = if (state.isListening) "Listening..." else "Ask NovaTask anything",
+                                    text = when {
+                                        state.isMuted -> "Muted (tap unmute)"
+                                        state.isListening -> "Listening..."
+                                        else -> "Ask NovaTask anything"
+                                    },
                                     fontSize = 14.5.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

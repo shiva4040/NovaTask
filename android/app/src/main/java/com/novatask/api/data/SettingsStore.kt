@@ -42,33 +42,32 @@ class SettingsStore(context: Context) {
     }
 
     private fun loadInternal(): AppSettings {
-        val orderRaw = prefs.getString("provider_order", "gemini,groq,openai,anthropic,custom").orEmpty()
-        val order = orderRaw.split(",").map { it.trim().lowercase() }.filter { it.isNotEmpty() }
-            .ifEmpty { listOf("gemini", "groq", "openai", "anthropic", "custom") }
+        val orderRaw = prefs.getString("provider_order", "gemini").orEmpty()
+        val order = orderRaw.split(",").map { it.trim().lowercase() }.filter { it == "gemini" }
+            .ifEmpty { listOf("gemini") }
 
         return AppSettings(
             directMode = prefs.getBoolean("direct_mode", true),
             backendUrl = prefs.getString("backend_url", "") ?: "",
             apiToken = prefs.getString("api_token", "") ?: "",
-            aiProvider = prefs.getString("ai_provider", "groq") ?: "groq",
+            aiProvider = "gemini",
             geminiApiKey = keyOrSeed("gemini_api_key", BuildConfig.SEED_GEMINI_KEY),
             geminiModel = prefs.getString("gemini_model", "gemini-2.5-flash") ?: "gemini-2.5-flash",
-            geminiEnabled = prefs.getBoolean("gemini_enabled", true),
-            groqApiKey = keyOrSeed("groq_api_key", BuildConfig.SEED_GROQ_KEY),
-            groqModel = (prefs.getString("groq_model", "openai/gpt-oss-20b") ?: "openai/gpt-oss-20b")
-                .let { if (it == "llama-3.3-70b-versatile" || it == "openai/gpt-oss-120b") "openai/gpt-oss-20b" else it },
-            groqEnabled = prefs.getBoolean("groq_enabled", true),
-            openAiApiKey = keyOrSeed("openai_api_key", BuildConfig.SEED_OPENAI_KEY),
-            openAiBaseUrl = prefs.getString("openai_base_url", "https://api.openai.com/v1") ?: "https://api.openai.com/v1",
-            openAiModel = prefs.getString("openai_model", "gpt-4o-mini") ?: "gpt-4o-mini",
-            openAiEnabled = prefs.getBoolean("openai_enabled", true),
-            anthropicApiKey = keyOrSeed("anthropic_api_key", BuildConfig.SEED_ANTHROPIC_KEY),
-            anthropicModel = prefs.getString("anthropic_model", "claude-sonnet-4-20250514") ?: "claude-sonnet-4-20250514",
-            anthropicEnabled = prefs.getBoolean("anthropic_enabled", true),
-            customApiKey = keyOrSeed("custom_api_key", BuildConfig.SEED_CUSTOM_KEY),
-            customBaseUrl = prefs.getString("custom_base_url", "") ?: "",
-            customModel = prefs.getString("custom_model", "") ?: "",
-            customEnabled = prefs.getBoolean("custom_enabled", false),
+            geminiEnabled = true,
+            groqApiKey = "",
+            groqModel = "openai/gpt-oss-20b",
+            groqEnabled = false,
+            openAiApiKey = "",
+            openAiBaseUrl = "https://api.openai.com/v1",
+            openAiModel = "gpt-4o-mini",
+            openAiEnabled = false,
+            anthropicApiKey = "",
+            anthropicModel = "claude-sonnet-4-20250514",
+            anthropicEnabled = false,
+            customApiKey = "",
+            customBaseUrl = "",
+            customModel = "",
+            customEnabled = false,
             providerOrder = order,
             sendScreenshots = prefs.getBoolean("send_screenshots", false),
             directGeminiFallback = prefs.getBoolean("direct_gemini_fallback", true),
