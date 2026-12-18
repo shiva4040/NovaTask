@@ -51,6 +51,7 @@ class OfflineWakeWordService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        com.novatask.api.data.CrashLogStore.install(applicationContext)
         voiceprintStore = EncryptedVoiceprintStore(applicationContext)
         stateMachine = VoiceGateStateMachine(threshold = voiceprintStore.getThreshold())
         createChannels()

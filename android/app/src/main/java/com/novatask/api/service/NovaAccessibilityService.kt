@@ -28,6 +28,7 @@ class NovaAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        com.novatask.api.data.CrashLogStore.install(applicationContext)
         instance = this
         NovaAgentRunner.get(applicationContext)
         orbOverlay = NovaOrbOverlay(this).also { it.show() }

@@ -55,7 +55,7 @@ object SherpaOnnxBridge {
                         joiner = "$KWS_DIR/joiner-epoch-12-avg-2-chunk-16-left-64.int8.onnx"
                     ),
                     tokens = "$KWS_DIR/tokens.txt",
-                    numThreads = 4,
+                    numThreads = 1,
                     modelType = "zipformer2"
                 ),
                 keywordsFile = "$KWS_DIR/keywords.txt"
@@ -75,24 +75,29 @@ object SherpaOnnxBridge {
 
     @Synchronized
     fun detectKeyword(pcm: ShortArray, sampleRate: Int = 16000): String? {
+        if (pcm.isEmpty()) return null
         val spotter = kws ?: return null
         val stream = kwsStream ?: return null
         return try {
-            val floats = FloatArray(pcm.size) { i -> pcm[i] / 32768.0f }
+            // Pad to a clean 320ms boundary + 400ms tail silence so Zipformer downsample
+            // never receives an odd frame count (e.g. 17 -> {8,2,1,128} OrtException).
+            val block = (sampleRate / 10) * 4 // 400ms = 6400 samples
+            val paddedLen = (((pcm.size + block - 1) / block) * block) + block
+            val floats = FloatArray(paddedLen)
+            for (i in pcm.indices) {
+                floats[i] = pcm[i] / 32768.0f
+            }
             stream.acceptWaveform(floats, sampleRate)
+            stream.inputFinished()
             while (spotter.isReady(stream)) {
                 spotter.decode(stream)
             }
             val res = spotter.getResult(stream).keyword.trim()
-            if (res.isNotEmpty()) {
-                spotter.reset(stream)
-                res
-            } else {
-                null
-            }
+            res.ifEmpty { null }
         } catch (_: Throwable) {
-            runCatching { spotter.reset(stream) }
             null
+        } finally {
+            runCatching { spotter.reset(stream) }
         }
     }
 

@@ -44,6 +44,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.novatask.api.data.CrashLogStore.install(applicationContext)
         requestPermissionsIfNeeded()
         val initialGoal = intent?.getStringExtra("extra_goal")?.trim().orEmpty()
         setContent {

@@ -423,10 +423,13 @@ class NovaOrbOverlay(private val context: Context) {
 
     fun activateFromWakeWord() {
         mainHandler.post {
-            if (containerView == null) show()
-            toggleBar(true)
-            if (!voiceActive) {
-                startVoiceMode()
+            try {
+                if (containerView == null) show()
+                toggleBar(true)
+                if (!voiceActive) {
+                    startVoiceMode()
+                }
+            } catch (_: Throwable) {
             }
         }
     }

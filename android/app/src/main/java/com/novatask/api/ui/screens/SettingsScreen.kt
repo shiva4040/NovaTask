@@ -29,6 +29,8 @@ fun SettingsScreen(
     onOpenVoiceSecurity: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    var lastCrash by remember { mutableStateOf(com.novatask.api.data.CrashLogStore.readLastCrash(context)) }
     var directMode by remember(state.settings) { mutableStateOf(state.settings.directMode) }
     var backendUrl by remember(state.settings) { mutableStateOf(state.settings.backendUrl) }
     var apiToken by remember(state.settings) { mutableStateOf(state.settings.apiToken) }
@@ -59,6 +61,33 @@ fun SettingsScreen(
         Column {
             Text("Settings", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             Text(state.connectionStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+        }
+
+        if (!lastCrash.isNullOrBlank()) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Last Crash Log", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
+                    Text(
+                        lastCrash!!.take(600),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = {
+                            clipboard.setText(androidx.compose.ui.text.AnnotatedString(lastCrash!!))
+                        }) { Text("Copy Log") }
+                        TextButton(onClick = {
+                            com.novatask.api.data.CrashLogStore.clear(context)
+                            lastCrash = null
+                        }) { Text("Clear") }
+                    }
+                }
+            }
         }
 
         Surface(
