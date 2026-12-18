@@ -155,6 +155,7 @@ class NovaOrbOverlay(private val context: Context) {
             val muteBtn = addCircleButton(IconType.MUTE, marginLeftDp = 6) {
                 val muted = runner.toggleMute()
                 refreshControlStyles(muted)
+                if (!muted) runner.speakDirect("Unmuted.", queue = false)
             }.apply {
                 visibility = View.GONE
             }
@@ -422,11 +423,12 @@ class NovaOrbOverlay(private val context: Context) {
 
         when {
             lower.contains("stop listening") || lower.contains("mic off") ||
+                lower.contains("call cut") || lower.contains("cut call") || lower == "cut" ||
                 lower.contains("nova disconnect") || lower.contains("nova band karo") ||
                 lower.contains("माइक बंद") || lower.contains("सुनना बंद") || lower.contains("बंद करो") -> {
                 stopVoiceMode()
-                runner.speakDirect("Listening stopped.", queue = false)
-                updateStep("Mic Off")
+                runner.speakDirect("Disconnected.", queue = false)
+                hide()
             }
             SpeakerMath.isMutePhrase(text) -> {
                 runner.setMuted(true)

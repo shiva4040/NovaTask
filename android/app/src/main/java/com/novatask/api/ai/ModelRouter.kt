@@ -148,7 +148,11 @@ class ModelRouter(
         }
 
         val orderMap = providerOrder.withIndex().associate { it.value.lowercase() to it.index }
-        val baseList = if (role == ModelRole.VISION) remote.filter { it.supportsVision } else remote
+        val baseList = if (role == ModelRole.VISION) {
+            remote.filter { it.supportsVision }.ifEmpty { remote }
+        } else {
+            remote
+        }
         return baseList.sortedWith(
             compareBy<AiProviderClient>(
                 { roleWeight(it) },

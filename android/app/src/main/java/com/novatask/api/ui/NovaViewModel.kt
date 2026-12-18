@@ -210,24 +210,53 @@ class NovaViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun startVoiceInput(onPromptReady: (String) -> Unit) {
-        if (_state.value.isListening) {
+        if (_state.value.voiceModeActive || _state.value.isListening) {
             voice.stopListening()
-            _state.update { it.copy(isListening = false, voiceModeActive = false) }
+            _state.update { it.copy(isListening = false, voiceModeActive = false, liveTranscript = "") }
             return
         }
         _state.update { it.copy(isListening = true, voiceModeActive = true, liveTranscript = "") }
-        voice.startListening(
-            onPartial = { partial ->
-                _state.update { it.copy(liveTranscript = partial) }
-            },
-            onResult = { finalText ->
-                _state.update { it.copy(isListening = false, liveTranscript = "") }
-                if (finalText.isNotBlank()) onPromptReady(finalText)
-            },
-            onError = { err ->
-                _state.update { it.copy(isListening = false, statusMessage = err) }
+        listenContinuously(onPromptReady)
+    }
+
+    private fun listenContinuously(onPromptReady: (String) -> Unit) {
+        if (!_state.value.voiceModeActive) return
+        viewModelScope.launch {
+            while (_state.value.voiceModeActive && runner.voice.isSpeakingFlow.value) {
+                kotlinx.coroutines.delay(150)
             }
-        )
+            if (!_state.value.voiceModeActive) return@launch
+            _state.update { it.copy(isListening = true, liveTranscript = "") }
+            voice.startListening(
+                onPartial = { partial ->
+                    _state.update { it.copy(liveTranscript = partial) }
+                },
+                onResult = { finalText ->
+                    _state.update { it.copy(liveTranscript = "") }
+                    if (finalText.isNotBlank() && !runner.voice.isSpeakingFlow.value) {
+                        onPromptReady(finalText)
+                    }
+                    if (_state.value.voiceModeActive) {
+                        viewModelScope.launch {
+                            kotlinx.coroutines.delay(350)
+                            listenContinuously(onPromptReady)
+                        }
+                    } else {
+                        _state.update { it.copy(isListening = false) }
+                    }
+                },
+                onError = { _ ->
+                    if (_state.value.voiceModeActive) {
+                        viewModelScope.launch {
+                            kotlinx.coroutines.delay(450)
+                            listenContinuously(onPromptReady)
+                        }
+                    } else {
+                        _state.update { it.copy(isListening = false) }
+                    }
+                }
+            )
+        }
     }
 
     fun updateSettings(newSettings: AppSettings) {
