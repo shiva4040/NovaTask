@@ -205,22 +205,32 @@ class NovaViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(settings = updated) }
     }
 
+    private var lastOnPromptReady: ((String) -> Unit)? = null
+
     fun toggleMute() {
-        runner.toggleMute()
+        val muted = runner.toggleMute()
+        if (muted) {
+            voice.stopListening()
+            _state.update { it.copy(isListening = false, liveTranscript = "") }
+        } else if (_state.value.voiceModeActive) {
+            lastOnPromptReady?.let { listenContinuously(it) }
+        }
     }
 
     fun startVoiceInput(onPromptReady: (String) -> Unit) {
+        lastOnPromptReady = onPromptReady
         if (_state.value.voiceModeActive || _state.value.isListening) {
             voice.stopListening()
             _state.update { it.copy(isListening = false, voiceModeActive = false, liveTranscript = "") }
             return
         }
+        if (runner.isMuted.value) runner.setMuted(false)
         _state.update { it.copy(isListening = true, voiceModeActive = true, liveTranscript = "") }
         listenContinuously(onPromptReady)
     }
 
     private fun listenContinuously(onPromptReady: (String) -> Unit) {
-        if (!_state.value.voiceModeActive) return
+        if (!_state.value.voiceModeActive || runner.isMuted.value) return
         viewModelScope.launch {
             while (_state.value.voiceModeActive && runner.voice.isSpeakingFlow.value) {
                 kotlinx.coroutines.delay(150)
@@ -236,7 +246,7 @@ class NovaViewModel(app: Application) : AndroidViewModel(app) {
                     if (finalText.isNotBlank() && !runner.voice.isSpeakingFlow.value) {
                         onPromptReady(finalText)
                     }
-                    if (_state.value.voiceModeActive) {
+                    if (_state.value.voiceModeActive && !runner.isMuted.value) {
                         viewModelScope.launch {
                             kotlinx.coroutines.delay(350)
                             listenContinuously(onPromptReady)
@@ -246,7 +256,7 @@ class NovaViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 },
                 onError = { _ ->
-                    if (_state.value.voiceModeActive) {
+                    if (_state.value.voiceModeActive && !runner.isMuted.value) {
                         viewModelScope.launch {
                             kotlinx.coroutines.delay(450)
                             listenContinuously(onPromptReady)

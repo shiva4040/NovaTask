@@ -155,7 +155,13 @@ class NovaOrbOverlay(private val context: Context) {
             val muteBtn = addCircleButton(IconType.MUTE, marginLeftDp = 6) {
                 val muted = runner.toggleMute()
                 refreshControlStyles(muted)
-                if (!muted) runner.speakDirect("Unmuted.", queue = false)
+                if (muted) {
+                    runCatching { speechRecognizer?.cancel() }
+                    updateStep("🔇 Muted")
+                } else {
+                    runner.speakDirect("Unmuted.", queue = false)
+                    if (voiceActive) listenNextLoop(600L)
+                }
             }.apply {
                 visibility = View.GONE
             }
@@ -325,7 +331,7 @@ class NovaOrbOverlay(private val context: Context) {
     }
 
     private fun listenNextLoop(delayMs: Long = 200L) {
-        if (!voiceActive) return
+        if (!voiceActive || runner.isMuted.value) return
         if (runner.voice.isSpeakingFlow.value) {
             waitForTtsOrBargeIn()
             return
