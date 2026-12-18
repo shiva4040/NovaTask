@@ -265,6 +265,7 @@ class NovaOrbOverlay(private val context: Context) {
     }
 
     private fun startVoiceMode() {
+        com.novatask.api.voicegate.OfflineWakeWordService.setCommandCaptureActive(true)
         voiceActive = true
         refreshControlStyles(runner.isMuted.value)
         collapsedOrb?.setActive(true)
@@ -274,6 +275,7 @@ class NovaOrbOverlay(private val context: Context) {
     private fun stopVoiceMode() {
         voiceActive = false
         runCatching { speechRecognizer?.cancel() }
+        com.novatask.api.voicegate.OfflineWakeWordService.setCommandCaptureActive(false)
         refreshControlStyles(runner.isMuted.value)
         collapsedOrb?.setActive(runner.isRunning.value)
     }
@@ -329,40 +331,44 @@ class NovaOrbOverlay(private val context: Context) {
 
     private fun launchRecognizerOnce(onDone: (String?) -> Unit) {
         mainHandler.post {
-            if (!SpeechRecognizer.isRecognitionAvailable(context)) {
+            try {
+                if (!SpeechRecognizer.isRecognitionAvailable(context)) {
+                    onDone(null)
+                    return@post
+                }
+                runCatching { speechRecognizer?.destroy() }
+                val sr = SpeechRecognizer.createSpeechRecognizer(context)
+                speechRecognizer = sr
+                var delivered = false
+                fun finish(res: String?) {
+                    if (!delivered) {
+                        delivered = true
+                        onDone(res)
+                    }
+                }
+                sr.setRecognitionListener(object : RecognitionListener {
+                    override fun onReadyForSpeech(params: Bundle?) {}
+                    override fun onBeginningOfSpeech() {}
+                    override fun onRmsChanged(rmsdB: Float) {}
+                    override fun onBufferReceived(buffer: ByteArray?) {}
+                    override fun onEndOfSpeech() {}
+                    override fun onError(error: Int) { finish(null) }
+                    override fun onResults(results: Bundle?) {
+                        val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                        finish(text)
+                    }
+                    override fun onPartialResults(partialResults: Bundle?) {}
+                    override fun onEvent(eventType: Int, params: Bundle?) {}
+                })
+                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
+                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                }
+                runCatching { sr.startListening(intent) }.onFailure { finish(null) }
+            } catch (_: Throwable) {
                 onDone(null)
-                return@post
             }
-            runCatching { speechRecognizer?.destroy() }
-            val sr = SpeechRecognizer.createSpeechRecognizer(context)
-            speechRecognizer = sr
-            var delivered = false
-            fun finish(res: String?) {
-                if (!delivered) {
-                    delivered = true
-                    onDone(res)
-                }
-            }
-            sr.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) {}
-                override fun onBeginningOfSpeech() {}
-                override fun onRmsChanged(rmsdB: Float) {}
-                override fun onBufferReceived(buffer: ByteArray?) {}
-                override fun onEndOfSpeech() {}
-                override fun onError(error: Int) { finish(null) }
-                override fun onResults(results: Bundle?) {
-                    val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                    finish(text)
-                }
-                override fun onPartialResults(partialResults: Bundle?) {}
-                override fun onEvent(eventType: Int, params: Bundle?) {}
-            })
-            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
-                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-            }
-            runCatching { sr.startListening(intent) }.onFailure { finish(null) }
         }
     }
 

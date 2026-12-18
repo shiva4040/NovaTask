@@ -2,8 +2,6 @@ package com.novatask.api.voicegate
 
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -31,35 +29,48 @@ data class VerificationScoreLog(
  */
 class EncryptedVoiceprintStore(context: Context) {
 
-    private val prefs: SharedPreferences = try {
-        val masterKey = MasterKey.Builder(context)
-            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-            .build()
-        EncryptedSharedPreferences.create(
-            context,
-            "novatask_voiceprint_prefs",
-            masterKey,
-            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-        )
-    } catch (_: Exception) {
-        context.getSharedPreferences("novatask_voiceprint_fallback", Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+    private var prefs: SharedPreferences = createStandardPrefs(appContext)
+
+    private fun createStandardPrefs(ctx: Context): SharedPreferences {
+        runCatching { ctx.deleteSharedPreferences("novatask_voiceprint_prefs") }
+        return ctx.getSharedPreferences("novatask_voiceprint_fallback", Context.MODE_PRIVATE)
     }
 
-    fun getThreshold(): Float = prefs.getFloat("speaker_threshold", 0.68f)
+    private fun resetPrefs() {
+        runCatching {
+            appContext.deleteSharedPreferences("novatask_voiceprint_prefs")
+            appContext.deleteSharedPreferences("novatask_voiceprint_fallback")
+        }
+        prefs = appContext.getSharedPreferences("novatask_voiceprint_fallback", Context.MODE_PRIVATE)
+    }
+
+    fun getThreshold(): Float =
+        runCatching { prefs.getFloat("speaker_threshold", 0.68f) }.getOrDefault(0.68f)
 
     fun setThreshold(value: Float) {
-        prefs.edit().putFloat("speaker_threshold", value.coerceIn(0.40f, 0.90f)).apply()
+        try {
+            prefs.edit().putFloat("speaker_threshold", value.coerceIn(0.40f, 0.90f)).apply()
+        } catch (_: Throwable) {
+            resetPrefs()
+            runCatching { prefs.edit().putFloat("speaker_threshold", value.coerceIn(0.40f, 0.90f)).apply() }
+        }
     }
 
-    fun isVoiceGateEnabled(): Boolean = prefs.getBoolean("voice_gate_enabled", false)
+    fun isVoiceGateEnabled(): Boolean =
+        runCatching { prefs.getBoolean("voice_gate_enabled", false) }.getOrDefault(false)
 
     fun setVoiceGateEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean("voice_gate_enabled", enabled).apply()
+        try {
+            prefs.edit().putBoolean("voice_gate_enabled", enabled).apply()
+        } catch (_: Throwable) {
+            resetPrefs()
+            runCatching { prefs.edit().putBoolean("voice_gate_enabled", enabled).apply() }
+        }
     }
 
     fun loadSamples(): List<EnrolledSample> {
-        val raw = prefs.getString("enrolled_samples_json", null) ?: return emptyList()
+        val raw = runCatching { prefs.getString("enrolled_samples_json", null) }.getOrNull() ?: return emptyList()
         return try {
             val arr = JSONArray(raw)
             buildList {
@@ -83,7 +94,7 @@ class EncryptedVoiceprintStore(context: Context) {
     }
 
     fun loadAverageEmbedding(): FloatArray {
-        val raw = prefs.getString("avg_embedding_json", null) ?: return FloatArray(0)
+        val raw = runCatching { prefs.getString("avg_embedding_json", null) }.getOrNull() ?: return FloatArray(0)
         return try {
             val arr = JSONArray(raw)
             FloatArray(arr.length()) { idx -> arr.getDouble(idx).toFloat() }
@@ -107,11 +118,13 @@ class EncryptedVoiceprintStore(context: Context) {
     }
 
     fun deleteVoiceprint() {
-        prefs.edit()
-            .remove("enrolled_samples_json")
-            .remove("avg_embedding_json")
-            .putBoolean("voice_gate_enabled", false)
-            .apply()
+        runCatching {
+            prefs.edit()
+                .remove("enrolled_samples_json")
+                .remove("avg_embedding_json")
+                .putBoolean("voice_gate_enabled", false)
+                .apply()
+        }
     }
 
     private fun saveSamples(samples: List<EnrolledSample>) {
@@ -131,10 +144,12 @@ class EncryptedVoiceprintStore(context: Context) {
         val avg = SpeakerMath.averageEmbeddings(samples.map { it.embedding })
         val avgArr = JSONArray()
         avg.forEach { avgArr.put(it.toDouble()) }
-        prefs.edit()
-            .putString("enrolled_samples_json", arr.toString())
-            .putString("avg_embedding_json", avgArr.toString())
-            .apply()
+        runCatching {
+            prefs.edit()
+                .putString("enrolled_samples_json", arr.toString())
+                .putString("avg_embedding_json", avgArr.toString())
+                .apply()
+        }
     }
 
     fun appendScoreLog(score: Float, accepted: Boolean, eventType: String) {
@@ -152,11 +167,13 @@ class EncryptedVoiceprintStore(context: Context) {
                 }
             )
         }
-        prefs.edit().putString("score_logs_json", arr.toString()).apply()
+        runCatching {
+            prefs.edit().putString("score_logs_json", arr.toString()).apply()
+        }
     }
 
     fun loadScoreLogs(): List<VerificationScoreLog> {
-        val raw = prefs.getString("score_logs_json", null) ?: return emptyList()
+        val raw = runCatching { prefs.getString("score_logs_json", null) }.getOrNull() ?: return emptyList()
         return try {
             val arr = JSONArray(raw)
             buildList {

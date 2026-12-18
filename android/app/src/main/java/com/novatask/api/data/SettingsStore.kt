@@ -2,39 +2,26 @@ package com.novatask.api.data
 
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import com.novatask.api.BuildConfig
 
 /**
- * Persists app settings and API keys encrypted at rest via Android Keystore.
+ * Persists app settings and API keys in private app SharedPreferences.
  * Optional local-only build seeds (from gitignored local.properties) populate empty keys on first run.
  */
 class SettingsStore(context: Context) {
 
     private val appContext = context.applicationContext
-    private var prefs: SharedPreferences = createEncryptedPrefs(appContext)
+    private var prefs: SharedPreferences = createStandardPrefs(appContext)
 
-    private fun createEncryptedPrefs(context: Context): SharedPreferences {
-        return try {
-            val masterKey = MasterKey.Builder(context)
-                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-                .build()
-            EncryptedSharedPreferences.create(
-                context,
-                "novatask_secure_prefs",
-                masterKey,
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-            )
-        } catch (_: Throwable) {
-            context.getSharedPreferences("novatask_api_prefs", Context.MODE_PRIVATE)
-        }
+    private fun createStandardPrefs(context: Context): SharedPreferences {
+        runCatching { context.deleteSharedPreferences("novatask_secure_prefs") }
+        return context.getSharedPreferences("novatask_api_prefs", Context.MODE_PRIVATE)
     }
 
     private fun resetToFallbackPrefs() {
         runCatching {
             appContext.deleteSharedPreferences("novatask_secure_prefs")
+            appContext.deleteSharedPreferences("novatask_api_prefs")
         }
         prefs = appContext.getSharedPreferences("novatask_api_prefs", Context.MODE_PRIVATE)
     }
@@ -92,6 +79,15 @@ class SettingsStore(context: Context) {
     }
 
     fun save(settings: AppSettings) {
+        try {
+            saveInternal(settings)
+        } catch (_: Throwable) {
+            resetToFallbackPrefs()
+            runCatching { saveInternal(settings) }
+        }
+    }
+
+    private fun saveInternal(settings: AppSettings) {
         prefs.edit()
             .putBoolean("direct_mode", settings.directMode)
             .putString("backend_url", settings.backendUrl.trim().trimEnd('/'))

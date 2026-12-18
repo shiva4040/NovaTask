@@ -30,10 +30,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Lightweight always-listening offline foreground service (microphone type).
@@ -98,66 +100,74 @@ class OfflineWakeWordService : Service() {
                 AudioFormat.ENCODING_PCM_16BIT
             ).coerceAtLeast(sampleRate * 2)
 
-            val recorder = try {
-                AudioRecord(
-                    MediaRecorder.AudioSource.VOICE_RECOGNITION,
-                    sampleRate,
-                    AudioFormat.CHANNEL_IN_MONO,
-                    AudioFormat.ENCODING_PCM_16BIT,
-                    minBuf
-                )
-            } catch (_: Throwable) {
-                null
-            } ?: return@launch
-
-            if (recorder.state != AudioRecord.STATE_INITIALIZED) {
-                runCatching { recorder.release() }
-                return@launch
-            }
-
             // Bounded pre-allocated 4s buffer (zero ArrayList<Short> boxing / OOM risk)
             val maxUtteranceSamples = sampleRate * 4
             val utteranceBuf = ShortArray(maxUtteranceSamples)
-            var utteranceLen = 0
             val frameBuf = ShortArray(1600) // 100ms frames
-            var silenceFrames = 0
 
-            runCatching { recorder.startRecording() }
-            try {
-                while (isActive) {
-                    val read = recorder.read(frameBuf, 0, frameBuf.size)
-                    if (read <= 0) continue
+            while (isActive) {
+                while (isActive && commandCaptureActive.get()) {
+                    delay(150)
+                }
+                if (!isActive) break
 
-                    val speechNow = SherpaOnnxBridge.isSpeechActive(frameBuf, read)
-                    if (speechNow) {
-                        val copyLen = read.coerceAtMost(maxUtteranceSamples - utteranceLen)
-                        if (copyLen > 0) {
-                            System.arraycopy(frameBuf, 0, utteranceBuf, utteranceLen, copyLen)
-                            utteranceLen += copyLen
-                        }
-                        silenceFrames = 0
-                        if (utteranceLen >= maxUtteranceSamples) {
-                            val pcm = utteranceBuf.copyOf(utteranceLen)
-                            utteranceLen = 0
-                            processUtterance(pcm, sampleRate)
-                        }
-                    } else if (utteranceLen > 0) {
-                        silenceFrames++
-                        if (silenceFrames >= 6) {
-                            val pcm = utteranceBuf.copyOf(utteranceLen)
-                            utteranceLen = 0
+                val recorder = try {
+                    AudioRecord(
+                        MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                        sampleRate,
+                        AudioFormat.CHANNEL_IN_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT,
+                        minBuf
+                    )
+                } catch (_: Throwable) {
+                    null
+                }
+
+                if (recorder == null || recorder.state != AudioRecord.STATE_INITIALIZED) {
+                    runCatching { recorder?.release() }
+                    delay(400)
+                    continue
+                }
+
+                var utteranceLen = 0
+                var silenceFrames = 0
+                runCatching { recorder.startRecording() }
+                try {
+                    while (isActive && !commandCaptureActive.get()) {
+                        val read = recorder.read(frameBuf, 0, frameBuf.size)
+                        if (read <= 0) continue
+
+                        val speechNow = SherpaOnnxBridge.isSpeechActive(frameBuf, read)
+                        if (speechNow) {
+                            val copyLen = read.coerceAtMost(maxUtteranceSamples - utteranceLen)
+                            if (copyLen > 0) {
+                                System.arraycopy(frameBuf, 0, utteranceBuf, utteranceLen, copyLen)
+                                utteranceLen += copyLen
+                            }
                             silenceFrames = 0
-                            processUtterance(pcm, sampleRate)
+                            if (utteranceLen >= maxUtteranceSamples) {
+                                val pcm = utteranceBuf.copyOf(utteranceLen)
+                                utteranceLen = 0
+                                processUtterance(pcm, sampleRate)
+                            }
+                        } else if (utteranceLen > 0) {
+                            silenceFrames++
+                            if (silenceFrames >= 6) {
+                                val pcm = utteranceBuf.copyOf(utteranceLen)
+                                utteranceLen = 0
+                                silenceFrames = 0
+                                processUtterance(pcm, sampleRate)
+                            }
                         }
                     }
+                } catch (c: CancellationException) {
+                    throw c
+                } catch (_: Throwable) {
+                    // Prevent background crash on audio hardware glitches
+                } finally {
+                    runCatching { recorder.stop() }
+                    runCatching { recorder.release() }
                 }
-            } catch (c: CancellationException) {
-                throw c
-            } catch (_: Throwable) {
-                // Prevent background crash on audio hardware glitches
-            } finally {
-                runCatching { recorder.stop() }
-                runCatching { recorder.release() }
             }
         }
     }
@@ -196,6 +206,7 @@ class OfflineWakeWordService : Service() {
 
             when (effect) {
                 is VoiceGateEffect.Activated -> {
+                    commandCaptureActive.set(true)
                     updateForegroundText("Owner verified • Listening for command")
                     NovaAccessibilityService.instance?.activateOrbVoice()
                     NovaAgentRunner.get(applicationContext).speakDirect("Haan, boliye?", queue = false)
@@ -225,9 +236,13 @@ class OfflineWakeWordService : Service() {
     }
 
     private fun captureAndRunCommand() {
+        commandCaptureActive.set(true)
         mainHandler.post {
             try {
-                if (!SpeechRecognizer.isRecognitionAvailable(applicationContext)) return@post
+                if (!SpeechRecognizer.isRecognitionAvailable(applicationContext)) {
+                    commandCaptureActive.set(false)
+                    return@post
+                }
                 val sr = SpeechRecognizer.createSpeechRecognizer(applicationContext)
                 sr.setRecognitionListener(object : RecognitionListener {
                     override fun onReadyForSpeech(params: android.os.Bundle?) {}
@@ -235,10 +250,14 @@ class OfflineWakeWordService : Service() {
                     override fun onRmsChanged(rmsdB: Float) {}
                     override fun onBufferReceived(buffer: ByteArray?) {}
                     override fun onEndOfSpeech() {}
-                    override fun onError(error: Int) { runCatching { sr.destroy() } }
+                    override fun onError(error: Int) {
+                        runCatching { sr.destroy() }
+                        commandCaptureActive.set(false)
+                    }
                     override fun onResults(results: android.os.Bundle?) {
                         val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty().trim()
                         runCatching { sr.destroy() }
+                        commandCaptureActive.set(false)
                         if (spoken.isNotEmpty()) {
                             if (SpeakerMath.isDisconnectPhrase(spoken)) {
                                 stateMachine.onEvent(VoiceGateEvent.DisconnectPhraseDetected(spoken, 1.0f, 1500L))
@@ -259,6 +278,7 @@ class OfflineWakeWordService : Service() {
                 }
                 sr.startListening(intent)
             } catch (_: Throwable) {
+                commandCaptureActive.set(false)
             }
         }
     }
@@ -327,5 +347,11 @@ class OfflineWakeWordService : Service() {
 
         private val _gateState = MutableStateFlow(VoiceGateState.SLEEPING)
         val gateState = _gateState.asStateFlow()
+
+        private val commandCaptureActive = AtomicBoolean(false)
+
+        fun setCommandCaptureActive(active: Boolean) {
+            commandCaptureActive.set(active)
+        }
     }
 }

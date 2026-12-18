@@ -21,8 +21,8 @@ android {
         applicationId = "com.novatask.api"
         minSdk = 26
         targetSdk = 35
-        versionCode = 16
-        versionName = "2.0.3"
+        versionCode = 17
+        versionName = "2.0.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "SEED_GEMINI_KEY", "\"${propOrEmpty("NOVATASK_GEMINI_KEY")}\"")
