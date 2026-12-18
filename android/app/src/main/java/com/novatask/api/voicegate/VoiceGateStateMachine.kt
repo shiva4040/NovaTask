@@ -121,12 +121,17 @@ object SpeakerMath {
 
 class VoiceGateStateMachine(
     var threshold: Float = 0.68f,
-    val minSpeechDurationMs: Long = 1000L
+    val minSpeechDurationMs: Long = 350L
 ) {
     var state: VoiceGateState = VoiceGateState.SLEEPING
         private set
     var consecutiveRejects: Int = 0
         private set
+
+    fun resetToSleeping() {
+        state = VoiceGateState.SLEEPING
+        consecutiveRejects = 0
+    }
 
     fun onEvent(event: VoiceGateEvent): VoiceGateEffect {
         return when (event) {

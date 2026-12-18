@@ -52,6 +52,7 @@ class OfflineWakeWordService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        activeInstance = this
         com.novatask.api.data.CrashLogStore.install(applicationContext)
         voiceprintStore = EncryptedVoiceprintStore(applicationContext)
         stateMachine = VoiceGateStateMachine(threshold = voiceprintStore.getThreshold())
@@ -347,6 +348,7 @@ class OfflineWakeWordService : Service() {
     }
 
     override fun onDestroy() {
+        activeInstance = null
         mainHandler.post { runCatching { fallbackOrb?.hide() }; fallbackOrb = null }
         listenJob?.cancel()
         scope.cancel()
@@ -367,8 +369,18 @@ class OfflineWakeWordService : Service() {
 
         private val commandCaptureActive = AtomicBoolean(false)
 
+        @Volatile
+        private var activeInstance: OfflineWakeWordService? = null
+
         fun setCommandCaptureActive(active: Boolean) {
             commandCaptureActive.set(active)
+            if (!active) {
+                activeInstance?.let { svc ->
+                    svc.stateMachine.resetToSleeping()
+                    _gateState.value = VoiceGateState.SLEEPING
+                    svc.updateForegroundText("Listening offline for \"Hey Nova\"")
+                }
+            }
         }
     }
 }

@@ -86,11 +86,13 @@ class NovaOrbOverlay(private val context: Context) {
             }
             val density = context.resources.displayMetrics.density
             val orbSize = (56 * density).toInt()
-            val circleSize = (46 * density).toInt()
+            val circleSize = (40 * density).toInt()
 
             val container = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER_HORIZONTAL
+                clipChildren = false
+                clipToPadding = false
             }
 
             val pillBg = GradientDrawable().apply {
@@ -141,7 +143,7 @@ class NovaOrbOverlay(private val context: Context) {
                 }
             }
 
-            val muteBtn = addCircleButton(IconType.MUTE, marginLeftDp = 8) {
+            val muteBtn = addCircleButton(IconType.MUTE, marginLeftDp = 6) {
                 val muted = runner.toggleMute()
                 refreshControlStyles(muted)
             }.apply {
@@ -149,8 +151,8 @@ class NovaOrbOverlay(private val context: Context) {
             }
 
             val centerGlowPill = AuroraFogOrbView(context, isPill = true).apply {
-                layoutParams = LinearLayout.LayoutParams((118 * density).toInt(), (56 * density).toInt()).apply {
-                    leftMargin = (10 * density).toInt()
+                layoutParams = LinearLayout.LayoutParams((96 * density).toInt(), (44 * density).toInt()).apply {
+                    leftMargin = (8 * density).toInt()
                 }
                 setOnClickListener {
                     it.playSoundEffect(SoundEffectConstants.CLICK)
@@ -158,7 +160,7 @@ class NovaOrbOverlay(private val context: Context) {
                 }
             }
 
-            val closeBtn = addCircleButton(IconType.CLOSE, marginLeftDp = 10) {
+            val closeBtn = addCircleButton(IconType.CLOSE, marginLeftDp = 8) {
                 stopVoiceMode()
                 if (runner.isRunning.value) runner.stopTask(announce = true)
                 toggleBar(false)
