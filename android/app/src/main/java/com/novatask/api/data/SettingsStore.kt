@@ -52,7 +52,7 @@ class SettingsStore(context: Context) {
             apiToken = prefs.getString("api_token", "") ?: "",
             aiProvider = prefs.getString("ai_provider", "gemini") ?: "gemini",
             geminiApiKey = keyOrSeed("gemini_api_key", BuildConfig.SEED_GEMINI_KEY),
-            geminiModel = prefs.getString("gemini_model", "gemini-3.5-flash-lite") ?: "gemini-3.5-flash-lite",
+            geminiModel = prefs.getString("gemini_model", "gemini-2.5-flash") ?: "gemini-2.5-flash",
             geminiEnabled = prefs.getBoolean("gemini_enabled", true),
             groqApiKey = keyOrSeed("groq_api_key", BuildConfig.SEED_GROQ_KEY),
             groqModel = prefs.getString("groq_model", "llama-3.3-70b-versatile") ?: "llama-3.3-70b-versatile",
@@ -62,7 +62,7 @@ class SettingsStore(context: Context) {
             openAiModel = prefs.getString("openai_model", "gpt-4o-mini") ?: "gpt-4o-mini",
             openAiEnabled = prefs.getBoolean("openai_enabled", true),
             anthropicApiKey = keyOrSeed("anthropic_api_key", BuildConfig.SEED_ANTHROPIC_KEY),
-            anthropicModel = prefs.getString("anthropic_model", "claude-3-5-sonnet-latest") ?: "claude-3-5-sonnet-latest",
+            anthropicModel = prefs.getString("anthropic_model", "claude-sonnet-4-20250514") ?: "claude-sonnet-4-20250514",
             anthropicEnabled = prefs.getBoolean("anthropic_enabled", true),
             customApiKey = keyOrSeed("custom_api_key", BuildConfig.SEED_CUSTOM_KEY),
             customBaseUrl = prefs.getString("custom_base_url", "") ?: "",
@@ -94,7 +94,7 @@ class SettingsStore(context: Context) {
             .putString("api_token", settings.apiToken.trim())
             .putString("ai_provider", settings.aiProvider.trim().lowercase())
             .putString("gemini_api_key", settings.geminiApiKey.trim())
-            .putString("gemini_model", settings.geminiModel.trim().ifEmpty { "gemini-3.5-flash-lite" })
+            .putString("gemini_model", settings.geminiModel.trim().ifEmpty { "gemini-2.5-flash" })
             .putBoolean("gemini_enabled", settings.geminiEnabled)
             .putString("groq_api_key", settings.groqApiKey.trim())
             .putString("groq_model", settings.groqModel.trim().ifEmpty { "llama-3.3-70b-versatile" })
@@ -105,7 +105,7 @@ class SettingsStore(context: Context) {
             .putBoolean("openAi_enabled", settings.openAiEnabled)
             .putBoolean("openai_enabled", settings.openAiEnabled)
             .putString("anthropic_api_key", settings.anthropicApiKey.trim())
-            .putString("anthropic_model", settings.anthropicModel.trim().ifEmpty { "claude-3-5-sonnet-latest" })
+            .putString("anthropic_model", settings.anthropicModel.trim().ifEmpty { "claude-sonnet-4-20250514" })
             .putBoolean("anthropic_enabled", settings.anthropicEnabled)
             .putString("custom_api_key", settings.customApiKey.trim())
             .putString("custom_base_url", settings.customBaseUrl.trim().trimEnd('/'))

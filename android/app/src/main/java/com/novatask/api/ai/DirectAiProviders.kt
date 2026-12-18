@@ -147,7 +147,8 @@ class AnthropicProviderClient(
     override val isOfflineCapable = false
     private val activeConn = AtomicReference<HttpURLConnection?>(null)
 
-    override fun isConfigured(): Boolean = enabled && apiKey.isNotBlank() && modelName.isNotBlank()
+    override fun isConfigured(): Boolean =
+        enabled && apiKey.isNotBlank() && !apiKey.startsWith("sk-ant-usr-") && modelName.isNotBlank()
 
     override fun cancelPending() {
         activeConn.getAndSet(null)?.let { runCatching { it.disconnect() } }

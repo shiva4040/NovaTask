@@ -146,8 +146,7 @@ class NovaOrbOverlay(private val context: Context) {
 
             val micBtn = addCircleButton(IconType.MIC, marginLeftDp = 0) {
                 if (voiceActive) {
-                    val muted = runner.toggleMute()
-                    refreshControlStyles(muted)
+                    stopVoiceMode()
                 } else {
                     startVoiceMode()
                 }
@@ -293,7 +292,10 @@ class NovaOrbOverlay(private val context: Context) {
             val halfScreen = context.resources.displayMetrics.widthPixels / 2
             val margin = if (showNow) (145 * density).toInt() else (40 * density).toInt()
             val maxX = (halfScreen - margin).coerceAtLeast(0)
+            params.width = if (showNow) (280 * density).toInt() else WindowManager.LayoutParams.WRAP_CONTENT
             params.x = orbPrefs.getInt("orb_x", 0).coerceIn(-maxX, maxX)
+            container.requestLayout()
+            bar.requestLayout()
             runCatching { windowManager.updateViewLayout(container, params) }
         }
         if (showNow) refreshControlStyles(runner.isMuted.value) else scheduleAutoDock()
@@ -654,26 +656,33 @@ class NovaOrbOverlay(private val context: Context) {
             bgPaint.shader = RadialGradient(cx, cy, r, centerCol, edgeCol, Shader.TileMode.CLAMP)
             canvas.drawCircle(cx, cy, r - 1f, bgPaint)
 
-            val s = r * 0.38f
-            strokePaint.strokeWidth = r * 0.105f
+            val s = r * 0.42f
+            strokePaint.strokeWidth = r * 0.11f
 
             when (type) {
                 IconType.MIC -> {
-                    // Centered crisp microphone capsule + U-cradle + stand + base
-                    rect.set(cx - s * 0.34f, cy - s * 0.88f, cx + s * 0.34f, cy + s * 0.08f)
-                    canvas.drawRoundRect(rect, s * 0.34f, s * 0.34f, strokePaint)
-                    rect.set(cx - s * 0.66f, cy - s * 0.36f, cx + s * 0.66f, cy + s * 0.44f)
+                    // Clean Material-style microphone capsule + arc + stem + base
+                    rect.set(cx - s * 0.28f, cy - s * 0.78f, cx + s * 0.28f, cy + s * 0.12f)
+                    canvas.drawRoundRect(rect, s * 0.28f, s * 0.28f, strokePaint)
+                    rect.set(cx - s * 0.58f, cy - s * 0.28f, cx + s * 0.58f, cy + s * 0.44f)
                     canvas.drawArc(rect, 0f, 180f, false, strokePaint)
-                    canvas.drawLine(cx, cy + s * 0.44f, cx, cy + s * 0.82f, strokePaint)
-                    canvas.drawLine(cx - s * 0.36f, cy + s * 0.82f, cx + s * 0.36f, cy + s * 0.82f, strokePaint)
+                    canvas.drawLine(cx, cy + s * 0.44f, cx, cy + s * 0.78f, strokePaint)
+                    canvas.drawLine(cx - s * 0.34f, cy + s * 0.78f, cx + s * 0.34f, cy + s * 0.78f, strokePaint)
                 }
                 IconType.MUTE -> {
-                    // Centered microphone with clean diagonal slash
-                    rect.set(cx - s * 0.32f, cy - s * 0.82f, cx + s * 0.32f, cy + s * 0.08f)
-                    canvas.drawRoundRect(rect, s * 0.32f, s * 0.32f, strokePaint)
-                    rect.set(cx - s * 0.62f, cy - s * 0.32f, cx + s * 0.62f, cy + s * 0.42f)
-                    canvas.drawArc(rect, 0f, 180f, false, strokePaint)
-                    canvas.drawLine(cx - s * 0.72f, cy - s * 0.72f, cx + s * 0.72f, cy + s * 0.72f, strokePaint)
+                    // Clean speaker icon with mute slash
+                    val p = Path().apply {
+                        moveTo(cx - s * 0.62f, cy - s * 0.26f)
+                        lineTo(cx - s * 0.26f, cy - s * 0.26f)
+                        lineTo(cx + s * 0.22f, cy - s * 0.64f)
+                        lineTo(cx + s * 0.22f, cy + s * 0.64f)
+                        lineTo(cx - s * 0.26f, cy + s * 0.26f)
+                        lineTo(cx - s * 0.62f, cy + s * 0.26f)
+                        close()
+                    }
+                    canvas.drawPath(p, strokePaint)
+                    canvas.drawLine(cx + s * 0.44f, cy - s * 0.32f, cx + s * 0.78f, cy + s * 0.32f, strokePaint)
+                    canvas.drawLine(cx + s * 0.78f, cy - s * 0.32f, cx + s * 0.44f, cy + s * 0.32f, strokePaint)
                 }
                 IconType.CLOSE -> {
                     val d = s * 0.68f
