@@ -52,7 +52,8 @@ class SettingsStore(context: Context) {
             apiToken = prefs.getString("api_token", "") ?: "",
             aiProvider = "gemini",
             geminiApiKey = keyOrSeed("gemini_api_key", BuildConfig.SEED_GEMINI_KEY),
-            geminiModel = prefs.getString("gemini_model", "gemini-2.5-flash") ?: "gemini-2.5-flash",
+            geminiModel = (prefs.getString("gemini_model", "gemini-flash-latest") ?: "gemini-flash-latest")
+                .let { if (it == "gemini-2.5-flash" || it == "gemini-3.5-flash-lite") "gemini-flash-latest" else it },
             geminiEnabled = true,
             groqApiKey = "",
             groqModel = "openai/gpt-oss-20b",
@@ -94,7 +95,7 @@ class SettingsStore(context: Context) {
             .putString("api_token", settings.apiToken.trim())
             .putString("ai_provider", settings.aiProvider.trim().lowercase())
             .putString("gemini_api_key", settings.geminiApiKey.trim())
-            .putString("gemini_model", settings.geminiModel.trim().ifEmpty { "gemini-2.5-flash" })
+            .putString("gemini_model", settings.geminiModel.trim().ifEmpty { "gemini-flash-latest" })
             .putBoolean("gemini_enabled", settings.geminiEnabled)
             .putString("groq_api_key", settings.groqApiKey.trim())
             .putString("groq_model", settings.groqModel.trim().ifEmpty { "openai/gpt-oss-20b" })
