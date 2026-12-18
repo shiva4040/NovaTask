@@ -48,6 +48,7 @@ class OfflineWakeWordService : Service() {
     private var listenJob: Job? = null
     private lateinit var voiceprintStore: EncryptedVoiceprintStore
     private lateinit var stateMachine: VoiceGateStateMachine
+    private var fallbackOrb: com.novatask.api.service.NovaOrbOverlay? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -209,11 +210,25 @@ class OfflineWakeWordService : Service() {
                 is VoiceGateEffect.Activated -> {
                     commandCaptureActive.set(true)
                     updateForegroundText("Owner verified • Listening for command")
-                    NovaAccessibilityService.instance?.activateOrbVoice()
+                    val a11y = NovaAccessibilityService.instance
+                    if (a11y != null) {
+                        a11y.activateOrbVoice()
+                    } else if (android.provider.Settings.canDrawOverlays(applicationContext)) {
+                        mainHandler.post {
+                            val orb = fallbackOrb ?: com.novatask.api.service.NovaOrbOverlay(applicationContext).also {
+                                fallbackOrb = it
+                            }
+                            orb.show()
+                            orb.activateFromWakeWord()
+                        }
+                    }
                     NovaAgentRunner.get(applicationContext).speakDirect("Haan, boliye?", queue = false)
                 }
                 is VoiceGateEffect.Disconnected -> {
+                    commandCaptureActive.set(false)
                     updateForegroundText("Disconnected by owner")
+                    NovaAccessibilityService.instance?.hideOrb()
+                    mainHandler.post { runCatching { fallbackOrb?.hide() } }
                     NovaAgentRunner.get(applicationContext).speakDirect("Disconnected.", queue = false)
                 }
                 is VoiceGateEffect.ForwardCommand -> {
@@ -332,6 +347,7 @@ class OfflineWakeWordService : Service() {
     }
 
     override fun onDestroy() {
+        mainHandler.post { runCatching { fallbackOrb?.hide() }; fallbackOrb = null }
         listenJob?.cancel()
         scope.cancel()
         super.onDestroy()

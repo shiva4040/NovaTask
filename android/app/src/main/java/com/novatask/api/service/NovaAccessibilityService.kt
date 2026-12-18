@@ -31,11 +31,15 @@ class NovaAccessibilityService : AccessibilityService() {
         com.novatask.api.data.CrashLogStore.install(applicationContext)
         instance = this
         NovaAgentRunner.get(applicationContext)
-        orbOverlay = NovaOrbOverlay(this).also { it.show() }
+        orbOverlay = NovaOrbOverlay(this)
     }
 
     fun showOrb() {
         orbOverlay?.show()
+    }
+
+    fun hideOrb() {
+        orbOverlay?.hide()
     }
 
     fun activateOrbVoice() {

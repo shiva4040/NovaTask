@@ -56,10 +56,13 @@ class NovaOrbOverlay(private val context: Context) {
 
     private var speechRecognizer: SpeechRecognizer? = null
     private var voiceActive = false
+    @Volatile
+    private var explicitlyShown = false
 
     fun show() {
         val isA11y = context is AccessibilityService
         if (!isA11y && !Settings.canDrawOverlays(context)) return
+        explicitlyShown = true
         mainHandler.post {
             if (containerView != null) {
                 containerView?.alpha = 1f
@@ -204,6 +207,7 @@ class NovaOrbOverlay(private val context: Context) {
     }
 
     fun ensureVisible() {
+        if (!explicitlyShown) return
         mainHandler.post {
             if (containerView == null) {
                 show()
@@ -264,12 +268,14 @@ class NovaOrbOverlay(private val context: Context) {
         if (showNow) refreshControlStyles(runner.isMuted.value) else scheduleAutoDock()
     }
 
-    private fun startVoiceMode() {
+    private fun startVoiceMode(initialDelayMs: Long = 200L) {
         com.novatask.api.voicegate.OfflineWakeWordService.setCommandCaptureActive(true)
         voiceActive = true
         refreshControlStyles(runner.isMuted.value)
         collapsedOrb?.setActive(true)
-        listenNextLoop()
+        centerPillOrb?.setActive(true)
+        updateStep("🎙 Listening...")
+        listenNextLoop(initialDelayMs)
     }
 
     private fun stopVoiceMode() {
@@ -278,9 +284,11 @@ class NovaOrbOverlay(private val context: Context) {
         com.novatask.api.voicegate.OfflineWakeWordService.setCommandCaptureActive(false)
         refreshControlStyles(runner.isMuted.value)
         collapsedOrb?.setActive(runner.isRunning.value)
+        centerPillOrb?.setActive(runner.isRunning.value)
+        if (!runner.isRunning.value) updateStep(null)
     }
 
-    private fun listenNextLoop() {
+    private fun listenNextLoop(delayMs: Long = 200L) {
         if (!voiceActive) return
         mainHandler.postDelayed({
             if (!voiceActive) return@postDelayed
@@ -289,10 +297,10 @@ class NovaOrbOverlay(private val context: Context) {
                     handleSpokenPhrase(spoken)
                 }
                 if (voiceActive) {
-                    mainHandler.postDelayed({ listenNextLoop() }, 550)
+                    mainHandler.postDelayed({ listenNextLoop(200L) }, 450)
                 }
             }
-        }, 200)
+        }, delayMs)
     }
 
     private fun handleSpokenPhrase(raw: String) {
@@ -302,7 +310,8 @@ class NovaOrbOverlay(private val context: Context) {
 
         when {
             lower.contains("stop listening") || lower.contains("mic off") ||
-                lower.contains("माइक बंद") || lower.contains("सुनना बंद") -> {
+                lower.contains("nova disconnect") || lower.contains("nova band karo") ||
+                lower.contains("माइक बंद") || lower.contains("सुनना बंद") || lower.contains("बंद करो") -> {
                 stopVoiceMode()
                 runner.speakDirect("Listening stopped.", queue = false)
                 updateStep("Mic Off")
@@ -347,7 +356,9 @@ class NovaOrbOverlay(private val context: Context) {
                     }
                 }
                 sr.setRecognitionListener(object : RecognitionListener {
-                    override fun onReadyForSpeech(params: Bundle?) {}
+                    override fun onReadyForSpeech(params: Bundle?) {
+                        if (voiceActive) updateStep("🎙 Listening...")
+                    }
                     override fun onBeginningOfSpeech() {}
                     override fun onRmsChanged(rmsdB: Float) {}
                     override fun onBufferReceived(buffer: ByteArray?) {}
@@ -355,15 +366,24 @@ class NovaOrbOverlay(private val context: Context) {
                     override fun onError(error: Int) { finish(null) }
                     override fun onResults(results: Bundle?) {
                         val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                        if (!text.isNullOrBlank()) updateStep("▶ ${text.trim().take(36)}")
                         finish(text)
                     }
-                    override fun onPartialResults(partialResults: Bundle?) {}
+                    override fun onPartialResults(partialResults: Bundle?) {
+                        val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim()
+                        if (!partial.isNullOrBlank() && voiceActive) {
+                            updateStep("🎙 ${partial.take(36)}")
+                        }
+                    }
                     override fun onEvent(eventType: Int, params: Bundle?) {}
                 })
                 val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
                     putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                    putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 900L)
                 }
                 runCatching { sr.startListening(intent) }.onFailure { finish(null) }
             } catch (_: Throwable) {
@@ -425,10 +445,17 @@ class NovaOrbOverlay(private val context: Context) {
         mainHandler.post {
             try {
                 if (containerView == null) show()
-                toggleBar(true)
-                if (!voiceActive) {
-                    startVoiceMode()
-                }
+                mainHandler.postDelayed({
+                    try {
+                        toggleBar(true)
+                        if (!voiceActive) {
+                            startVoiceMode(initialDelayMs = 850L)
+                        } else {
+                            updateStep("🎙 Listening...")
+                        }
+                    } catch (_: Throwable) {
+                    }
+                }, 60L)
             } catch (_: Throwable) {
             }
         }
@@ -456,6 +483,7 @@ class NovaOrbOverlay(private val context: Context) {
     }
 
     fun hide() {
+        explicitlyShown = false
         mainHandler.post {
             stopVoiceMode()
             runCatching { speechRecognizer?.destroy() }
