@@ -44,62 +44,17 @@ object SherpaOnnxBridge {
 
     @Synchronized
     fun initKeywordSpotter(context: Context): Boolean {
-        if (kws != null) return true
-        return try {
-            val cfg = KeywordSpotterConfig(
-                featConfig = FeatureConfig(sampleRate = 16000, featureDim = 80),
-                modelConfig = OnlineModelConfig(
-                    transducer = OnlineTransducerModelConfig(
-                        encoder = "$KWS_DIR/encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx",
-                        decoder = "$KWS_DIR/decoder-epoch-12-avg-2-chunk-16-left-64.onnx",
-                        joiner = "$KWS_DIR/joiner-epoch-12-avg-2-chunk-16-left-64.int8.onnx"
-                    ),
-                    tokens = "$KWS_DIR/tokens.txt",
-                    numThreads = 1,
-                    modelType = "zipformer2"
-                ),
-                keywordsFile = "$KWS_DIR/keywords.txt"
-            )
-            val spotter = KeywordSpotter(context.assets, cfg)
-            kws = spotter
-            kwsStream = spotter.createStream()
-            lastInitError = null
-            true
-        } catch (t: Throwable) {
-            lastInitError = t.message ?: t.javaClass.simpleName
-            kws = null
-            kwsStream = null
-            false
-        }
+        // The bundled 2024-01-01 zipformer KWS ONNX model aborts in native C++
+        // (/downsample/Reshape_1: {17,1,128} vs {8,2,1,128}) with this runtime.
+        // Fall back cleanly to pure-Kotlin VAD + owner speaker verification.
+        lastInitError = "KWS native disabled (Reshape_1 guard)"
+        kws = null
+        kwsStream = null
+        return false
     }
 
     @Synchronized
-    fun detectKeyword(pcm: ShortArray, sampleRate: Int = 16000): String? {
-        if (pcm.isEmpty()) return null
-        val spotter = kws ?: return null
-        val stream = kwsStream ?: return null
-        return try {
-            // Pad to a clean 320ms boundary + 400ms tail silence so Zipformer downsample
-            // never receives an odd frame count (e.g. 17 -> {8,2,1,128} OrtException).
-            val block = (sampleRate / 10) * 4 // 400ms = 6400 samples
-            val paddedLen = (((pcm.size + block - 1) / block) * block) + block
-            val floats = FloatArray(paddedLen)
-            for (i in pcm.indices) {
-                floats[i] = pcm[i] / 32768.0f
-            }
-            stream.acceptWaveform(floats, sampleRate)
-            stream.inputFinished()
-            while (spotter.isReady(stream)) {
-                spotter.decode(stream)
-            }
-            val res = spotter.getResult(stream).keyword.trim()
-            res.ifEmpty { null }
-        } catch (_: Throwable) {
-            null
-        } finally {
-            runCatching { spotter.reset(stream) }
-        }
-    }
+    fun detectKeyword(pcm: ShortArray, sampleRate: Int = 16000): String? = null
 
     fun computeRms(pcm: ShortArray, length: Int = pcm.size): Float {
         if (length <= 0) return 0f
